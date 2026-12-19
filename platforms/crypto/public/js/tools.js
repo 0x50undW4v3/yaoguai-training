@@ -157,7 +157,7 @@ const TOOLS = [
 
   { group: "Pipeline" },
   { id: "pipeline", name: "Pipeline", custom: "pipeline",
-    desc: "Chain several algorithms in one run. Every step receives the previous step's output plus the key/context metadata, and every stage is logged. Try the example: plaintext -> DES encrypt with K1 -> SHA-1 over the ciphertext.",
+    desc: "Build a pipeline one step at a time. Every step has its own Run button: it works on the output of the step above and adds one stage to the log, so you can encrypt, look, decrypt and watch it unwind without re-running what came before. Run all steps still runs the whole chain.",
     modes: [] },
 
   { group: "File Crypto" },
@@ -1113,7 +1113,7 @@ function selectTool(id){
     renderFileDecryptUI();
   } else if (t.custom === "pipeline") {
     els.modes.style.display = "none";
-    renderCustomMeta("/api/pipeline/run", "Run pipeline", "Plaintext input");
+    renderCustomMeta("/api/pipeline/step", "Run all steps", "Plaintext input");
     renderPipelineUI();
   } else if (t.custom === "rsa-keygen") {
     els.modes.style.display = "none";
@@ -1128,7 +1128,7 @@ function selectTool(id){
 
 async function run(){
   if (!state.tool || state.tool.id === "file-encrypt" || state.tool.id === "file-decrypt") return;
-  if (state.tool.custom === "pipeline") return runPipeline();
+  if (state.tool.custom === "pipeline") return runAllSteps();
   if (state.tool.custom === "rsa-keygen") return runRsaKeygen();
   const t = state.tool, m = t.modes[state.mode];
   if (!m) return;
@@ -1357,143 +1357,423 @@ async function runRsaKeygen(){
   els.run.disabled = false;
 }
 
-/* ---------- pipeline builder ---------- */
+/* ---------- pipeline builder: one step at a time ---------- */
 let PIPE_ALGORITHMS = null;
+let PIPE_MAX_STAGES = 12;
+
+/* Steps are grouped by kind in the picker, so encrypt and decrypt are never mixed up. */
+const PIPE_KIND_BADGE = {
+  encrypt: "ENCRYPT", decrypt: "DECRYPT", encode: "ENCODE", decode: "DECODE",
+  symmetric: "SYMMETRIC", hash: "HASH",
+};
+const PIPE_GROUPS = [
+  { label: "Decrypt / decode", kinds: ["decrypt", "decode"] },
+  { label: "Encrypt / encode", kinds: ["encrypt", "encode"] },
+  { label: "Symmetric - the same step both ways", kinds: ["symmetric"] },
+  { label: "Hash - one-way", kinds: ["hash"] },
+];
 
 async function loadPipelineAlgorithms(){
   if (PIPE_ALGORITHMS) return PIPE_ALGORITHMS;
   const res = await T.pipeline.algorithms();
   PIPE_ALGORITHMS = res.algorithms || [];
+  if (res.max_stages) PIPE_MAX_STAGES = res.max_stages;
   return PIPE_ALGORITHMS;
 }
 
-function pipeStepFor(algorithm){
-  const def = (PIPE_ALGORITHMS || []).find(a => a.id === algorithm);
-  const params = {};
-  if (def) (def.params || []).forEach(p => { params[p.id] = ""; });
-  return { algorithm, params };
+function pipeDef(algorithm){
+  return (PIPE_ALGORITHMS || []).find(a => a.id === algorithm) || { name: algorithm, params: [], summary: "" };
 }
 
-function pipeButton(label, onClick){
+function pipeNode(tag, className, text){
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function pipeButton(label, onClick, extraClass){
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "btn btn-ghost btn-sm";
+  button.className = "btn btn-ghost btn-sm" + (extraClass ? " " + extraClass : "");
   button.textContent = label;
   button.addEventListener("click", onClick);
   return button;
 }
 
+/* ---------- a dropdown that wears the site's own colours ----------
+   A native <select> paints its popup itself: white panel, pale text, the
+   browser's blue highlight. This keeps the same listbox semantics but draws
+   the panel, the border, the text and the highlight in the site's colours. */
+function pipeSelect(spec, onPick){
+  const wrap = pipeNode("div", "pipe-select" + (spec.className ? " " + spec.className : ""));
+  const button = pipeNode("button", "pipe-select-button");
+  button.type = "button";
+  button.setAttribute("aria-haspopup", "listbox");
+  button.setAttribute("aria-expanded", "false");
+  if (spec.ariaLabel) button.setAttribute("aria-label", spec.ariaLabel);
+  const valueEl = pipeNode("span", "pipe-select-value");
+  button.append(valueEl, pipeNode("span", "pipe-select-caret"));
+
+  const menu = pipeNode("div", "pipe-select-menu");
+  menu.setAttribute("role", "listbox");
+  menu.hidden = true;
+  wrap.append(button, menu);
+
+  let current = spec.value == null ? "" : spec.value;
+  const items = [];
+
+  spec.options.forEach(option => {
+    if (option.group){ menu.appendChild(pipeNode("div", "pipe-select-group", option.group)); return; }
+    const item = pipeNode("button", "pipe-select-option");
+    item.type = "button";
+    item.setAttribute("role", "option");
+    item.dataset.value = option.value;
+    item.appendChild(pipeNode("span", "pipe-select-label", option.label));
+    if (option.badge) item.appendChild(pipeNode("span", "pipe-select-badge", option.badge));
+    item.addEventListener("click", () => choose(option.value));
+    menu.appendChild(item);
+    items.push(item);
+  });
+
+  function labelFor(value){
+    const found = spec.options.find(o => o.value === value && !o.group);
+    return found ? found.label : (spec.placeholder || "");
+  }
+  function paint(){
+    valueEl.textContent = labelFor(current);
+    valueEl.classList.toggle("is-placeholder", current === "");
+    wrap.dataset.value = current;
+    items.forEach(item => {
+      const on = item.dataset.value === current;
+      item.classList.toggle("is-selected", on);
+      item.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+  function close(){
+    menu.hidden = true;
+    wrap.classList.remove("is-open");
+    button.setAttribute("aria-expanded", "false");
+  }
+  function open(){
+    document.querySelectorAll(".pipe-select.is-open").forEach(other => {
+      if (other !== wrap){ other.classList.remove("is-open"); const m = other.querySelector(".pipe-select-menu"); if (m) m.hidden = true; }
+    });
+    menu.hidden = false;
+    wrap.classList.add("is-open");
+    button.setAttribute("aria-expanded", "true");
+    paint();
+    const active = items.find(item => item.dataset.value === current) || items[0];
+    if (active) active.focus();
+  }
+  function choose(value){
+    current = value;
+    paint();
+    close();
+    button.focus();
+    if (onPick) onPick(value);
+  }
+
+  button.addEventListener("click", (event) => { event.stopPropagation(); menu.hidden ? open() : close(); });
+  button.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " "){ event.preventDefault(); open(); }
+  });
+  menu.addEventListener("keydown", (event) => {
+    const at = items.indexOf(document.activeElement);
+    if (event.key === "ArrowDown"){ event.preventDefault(); (items[at + 1] || items[0]).focus(); }
+    else if (event.key === "ArrowUp"){ event.preventDefault(); (items[at - 1] || items[items.length - 1]).focus(); }
+    else if (event.key === "Escape"){ event.preventDefault(); close(); button.focus(); }
+  });
+
+  paint();
+  return { el: wrap, value: () => current, set: choose, close };
+}
+
+/* one listener for the whole page: a click outside an open dropdown closes it */
+document.addEventListener("click", (event) => {
+  document.querySelectorAll(".pipe-select.is-open").forEach(wrap => {
+    if (wrap.contains(event.target)) return;
+    wrap.classList.remove("is-open");
+    const menu = wrap.querySelector(".pipe-select-menu");
+    if (menu) menu.hidden = true;
+  });
+});
+
+/* A new step starts with the last value used for the same parameter (the DES key, RSA n, ...),
+   so adding a decrypt step after an encrypt step does not need the key typed twice. */
+function pipeCarriedParam(id){
+  for (let i = (state.pipe || []).length - 1; i >= 0; i--){
+    const value = state.pipe[i].params && state.pipe[i].params[id];
+    if (value) return value;
+  }
+  return "";
+}
+
+function pipeStepFor(algorithm){
+  const params = {};
+  (pipeDef(algorithm).params || []).forEach(p => { params[p.id] = pipeCarriedParam(p.id); });
+  return { algorithm, params, source: "prev", output: null, error: "", busy: false };
+}
+
+function pipeClip(value, limit){
+  const text = value == null ? "" : String(value);
+  const max = limit || 300;
+  return text.length > max ? text.slice(0, max) + " ...(+" + (text.length - max) + " chars)" : text;
+}
+
+/* ---------- the stage log: one block per executed stage, in the order they ran ---------- */
+function pipeStageLines(entry){
+  const rows = ["stage " + entry.stage + "  " + entry.name + "   [step " + (entry.step || entry.stage) + "]"];
+  const params = Object.keys(entry.params || {}).filter(k => String(entry.params[k] || "").trim() !== "");
+  rows.push("  params  : " + (params.length ? params.map(k => k + "=" + pipeClip(entry.params[k], 80)).join("   ") : "-"));
+  rows.push("  input   : " + pipeClip(entry.input));
+  rows.push("  output  : " + pipeClip(entry.output));
+  const named = Object.keys(entry.outputs || {});
+  if (named.length) rows.push("  outputs : " + named.map(k => k + " = " + pipeClip(entry.outputs[k], 120)).join("   "));
+  const meta = Object.keys(entry.metadata || {});
+  if (meta.length) rows.push("  metadata: " + meta.map(k => k + "=" + pipeClip(entry.metadata[k], 60)).join("   "));
+  rows.push("  ms      : " + entry.ms);
+  return rows;
+}
+
+function renderPipeLog(){
+  const log = state.pipeLog || [];
+  if (!log.length){ showDetail(""); return; }
+  const rows = ["stage log - " + log.length + " stage" + (log.length === 1 ? "" : "s") + ", newest last", ""];
+  log.forEach(entry => { rows.push(...pipeStageLines(entry)); rows.push(""); });
+  const named = {};
+  log.forEach(entry => Object.assign(named, entry.outputs || {}));
+  const keys = Object.keys(named);
+  if (keys.length) rows.push("named results: {" + keys.map(k => k + ": " + JSON.stringify(named[k])).join(", ") + "}");
+  showDetail(rows.join("\n"));
+  // keep the newest stage in view as the log grows
+  const box = $("tool-detail");
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+function pipeLastStage(stepIndex){
+  const log = state.pipeLog || [];
+  for (let i = log.length - 1; i >= 0; i--) if (log[i].step === stepIndex + 1) return log[i];
+  return null;
+}
+
+/* ---------- one card per step ---------- */
+function pipeSourceSelect(index, step){
+  const wrap = pipeNode("div", "pipe-source-wrap");
+  wrap.appendChild(pipeNode("span", "pipe-source-label", "from"));
+  if (index === 0){
+    wrap.appendChild(pipeNode("span", "pipe-source-fixed", "the input box"));
+    return wrap;
+  }
+  const options = [
+    { value: "prev", label: "step " + index + " output" },
+    { value: "input", label: "the input box" },
+  ];
+  for (let j = 0; j < index - 1; j++){
+    options.push({ value: "step:" + j, label: "step " + (j + 1) + " output (" + pipeDef(state.pipe[j].algorithm).name + ")" });
+  }
+  const select = pipeSelect({ options, value: step.source || "prev", className: "pipe-source",
+    ariaLabel: "Input for step " + (index + 1) }, (value) => { step.source = value; });
+  wrap.appendChild(select.el);
+  return wrap;
+}
+
+function pipeCard(step, index){
+  const def = pipeDef(step.algorithm);
+  const card = pipeNode("div", "pipe-step" + (step.error ? " pipe-step-bad" : ""));
+  const head = pipeNode("div", "pipe-step-head");
+  head.append(pipeNode("span", "pipe-num", String(index + 1)), pipeNode("strong", null, def.name));
+  const badge = PIPE_KIND_BADGE[def.kind || ""];
+  if (badge) head.appendChild(pipeNode("span", "pipe-kind pipe-kind-" + def.kind, badge));
+
+  const runBtn = pipeButton(step.busy ? "Running..." : "Run step", () => runPipelineStep(index), "btn-run-step");
+  runBtn.disabled = !!step.busy;
+  head.append(runBtn, pipeButton("Remove", () => { state.pipe.splice(index, 1); renderPipelineUI(); }));
+  card.appendChild(head);
+
+  if (def.summary) card.appendChild(pipeNode("p", "pipe-step-summary", def.summary));
+
+  if ((def.params || []).length){
+    const grid = pipeNode("div", "pipe-params");
+    def.params.forEach(p => {
+      const wrap = pipeNode("div");
+      wrap.appendChild(pipeNode("label", null, p.label || p.id));
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = step.params[p.id] != null ? step.params[p.id] : "";
+      input.placeholder = p.placeholder || "";
+      input.addEventListener("input", () => { step.params[p.id] = input.value; });
+      wrap.appendChild(input);
+      grid.appendChild(wrap);
+    });
+    card.appendChild(grid);
+  }
+
+  const foot = pipeNode("div", "pipe-step-foot");
+  foot.appendChild(pipeSourceSelect(index, step));
+  const status = pipeNode("span", "pipe-status" + (step.error ? " bad" : ""));
+  if (step.error) status.textContent = step.error;
+  else if (step.busy) status.textContent = "running...";
+  else if (step.output != null){
+    const entry = pipeLastStage(index);
+    status.textContent = (entry ? "stage " + entry.stage + " - " + entry.ms + " ms - " : "") + "output: " + pipeClip(step.output, 60);
+  } else status.textContent = "not run yet";
+  foot.appendChild(status);
+  card.appendChild(foot);
+  return card;
+}
+
+function pipePicker(algorithms){
+  const options = [{ value: "", label: "Choose an algorithm..." }];
+  const placed = new Set();
+  PIPE_GROUPS.forEach(group => {
+    const inGroup = algorithms.filter(a => group.kinds.indexOf(a.kind || "") !== -1 && !placed.has(a.id));
+    if (!inGroup.length) return;
+    options.push({ group: group.label });
+    inGroup.forEach(a => {
+      placed.add(a.id);
+      options.push({ value: a.id, label: a.name, badge: PIPE_KIND_BADGE[a.kind || ""] || "" });
+    });
+  });
+  algorithms.filter(a => !placed.has(a.id)).forEach(a => options.push({ value: a.id, label: a.name }));
+  if (!state.pipePick) state.pipePick = "";
+  const picker = pipeSelect({ options, value: state.pipePick, placeholder: "Choose an algorithm...",
+    className: "pipe-picker", ariaLabel: "Algorithm to add" }, (value) => { state.pipePick = value; });
+  picker.el.id = "pipe-picker";
+  return picker;
+}
+
 async function renderPipelineUI(){
   els.params.innerHTML = "";
   els.params.style.display = "";
-  const container = document.createElement("div");
-  container.className = "param-full pipe-builder";
+  const container = pipeNode("div", "param-full pipe-builder");
   els.params.appendChild(container);
 
   let algorithms;
   try { algorithms = await loadPipelineAlgorithms(); }
   catch (err){
-    const fail = document.createElement("p");
-    fail.className = "tool-msg bad";
-    fail.textContent = "Could not load the pipeline steps: " + (err.message || "request failed");
-    container.appendChild(fail);
+    container.appendChild(pipeNode("p", "tool-msg bad", "Could not load the pipeline steps: " + (err.message || "request failed")));
     return;
   }
   if (!state.pipe) state.pipe = [];
+  if (!state.pipeLog) state.pipeLog = [];
 
-  const toolbar = document.createElement("div");
-  toolbar.className = "pipe-toolbar";
-  const picker = document.createElement("select");
-  picker.id = "pipe-picker";
-  algorithms.forEach(a => {
-    const option = document.createElement("option");
-    option.value = a.id; option.textContent = a.name;
-    picker.appendChild(option);
-  });
-  toolbar.append(picker,
-    pipeButton("+ Add step", () => { state.pipe.push(pipeStepFor(picker.value)); renderPipelineUI(); }),
+  const toolbar = pipeNode("div", "pipe-toolbar");
+  const picker = pipePicker(algorithms);
+  toolbar.append(picker.el,
+    pipeButton("+ Add step", () => {
+      const algorithm = state.pipePick || "";
+      if (!algorithm){ setMsg("Pick an algorithm to add first.", "bad"); return; }
+      if (state.pipe.length >= PIPE_MAX_STAGES){ setMsg("A pipeline can have at most " + PIPE_MAX_STAGES + " steps.", "bad"); return; }
+      state.pipe.push(pipeStepFor(algorithm));
+      setMsg("");
+      renderPipelineUI();
+    }),
     pipeButton("Load DES -> SHA-1 example", () => {
       state.pipe = [pipeStepFor("des_encrypt"), pipeStepFor("sha1")];
       state.pipe[0].params.key = "K1K1K1K1";
+      state.pipeLog = [];
       els.input.value = "Hello Lab";
+      els.output.value = "";
+      setMsg("Example loaded. Press Run step on step 1, then on step 2.", "ok");
       renderPipelineUI();
     }),
-    pipeButton("Clear steps", () => { state.pipe = []; renderPipelineUI(); }));
+    pipeButton("Clear log", () => { state.pipeLog = []; renderPipeLog(); setMsg("Stage log cleared."); }),
+    pipeButton("Reset builder", () => { state.pipe = []; state.pipeLog = []; els.output.value = ""; setMsg(""); renderPipelineUI(); }));
   container.appendChild(toolbar);
+  container.appendChild(pipeNode("p", "pipe-note",
+    "Each step has its own Run button: it works on the output of the step above and adds one stage to the log. Nothing already logged is re-run."));
 
-  const list = document.createElement("div");
-  list.className = "pipe-steps";
+  const list = pipeNode("div", "pipe-steps");
   if (!state.pipe.length){
-    const empty = document.createElement("div");
-    empty.className = "pipe-empty";
-    empty.textContent = "No steps yet. Pick an algorithm above and add it, or load the DES -> SHA-1 example.";
-    list.appendChild(empty);
+    list.appendChild(pipeNode("div", "pipe-empty",
+      "No steps yet. Pick an algorithm above and add it - every step you add gets its own Run button."));
   }
-  state.pipe.forEach((step, index) => {
-    const def = algorithms.find(a => a.id === step.algorithm) || { name: step.algorithm, params: [], summary: "" };
-    const card = document.createElement("div");
-    card.className = "pipe-step";
-    const head = document.createElement("div");
-    head.className = "pipe-step-head";
-    const number = document.createElement("span");
-    number.className = "pipe-num";
-    number.textContent = String(index + 1);
-    const title = document.createElement("strong");
-    title.textContent = def.name;
-    head.append(number, title,
-      pipeButton("Remove", () => { state.pipe.splice(index, 1); renderPipelineUI(); }));
-    const summary = document.createElement("p");
-    summary.textContent = def.summary || "";
-    card.append(head, summary);
-
-    if ((def.params || []).length){
-      const grid = document.createElement("div");
-      grid.className = "pipe-params";
-      def.params.forEach(p => {
-        const wrap = document.createElement("div");
-        const lab = document.createElement("label");
-        lab.textContent = p.label || p.id;
-        const input = document.createElement("input");
-        input.type = "text";
-        input.value = step.params[p.id] != null ? step.params[p.id] : "";
-        input.placeholder = p.placeholder || "";
-        input.addEventListener("input", () => { step.params[p.id] = input.value; });
-        wrap.append(lab, input);
-        grid.appendChild(wrap);
-      });
-      card.appendChild(grid);
-    }
-    list.appendChild(card);
-  });
+  state.pipe.forEach((step, index) => list.appendChild(pipeCard(step, index)));
   container.appendChild(list);
+
+  renderPipeLog();
 }
 
-async function runPipeline(){
-  if (!state.pipe || !state.pipe.length){ setMsg("Add at least one step first.", "bad"); return; }
-  const input = els.input.value;
-  if (!input){ setMsg("Enter some input first.", "bad"); return; }
-  els.run.disabled = true; setMsg("Running the pipeline…");
+/* ---------- running one step ---------- */
+function pipeInputFor(index){
+  const step = state.pipe[index];
+  const source = step.source || "prev";
+  if (source === "input") return els.input.value;
+  if (source.indexOf("step:") === 0){
+    const j = Number(source.slice(5));
+    const other = state.pipe[j];
+    if (!other || other.output == null) throw new Error("Step " + (j + 1) + " has no output yet. Run it first.");
+    return other.output;
+  }
+  if (index === 0) return els.input.value;
+  const above = state.pipe[index - 1];
+  if (above.output == null) throw new Error("Step " + index + " has no output yet. Run step " + index + " first.");
+  return above.output;
+}
+
+function pipeFail(index, message, quiet){
+  const step = state.pipe[index];
+  if (step){ step.busy = false; step.error = message; }
+  if (!quiet) setMsg(message, "bad");
+  renderPipelineUI();
+  return false;
+}
+
+async function runPipelineStep(index, options){
+  const quiet = !!(options && options.quiet);
+  const step = state.pipe[index];
+  if (!step || step.busy) return false;
+
+  let input;
+  try { input = pipeInputFor(index); }
+  catch (err){ return pipeFail(index, err.message, quiet); }
+  if (input == null || String(input).trim() === ""){
+    return pipeFail(index, "There is no data for this step yet. Type an input, or run the step it takes its data from.", quiet);
+  }
+
+  step.error = ""; step.busy = true;
+  if (!quiet) setMsg("Running step " + (index + 1) + ": " + pipeDef(step.algorithm).name + "...");
+  renderPipelineUI();
+
   try {
-    const res = await T.pipeline.run(input, state.pipe.map(s => ({ algorithm: s.algorithm, params: s.params })));
-    els.output.value = res.output;
-    const rows = [];
-    res.stages.forEach(st => {
-      rows.push(`stage ${st.stage}  ${st.name}`);
-      rows.push(`  input    : ${st.input}`);
-      rows.push(`  output   : ${st.output}`);
-      const meta = Object.keys(st.metadata || {});
-      if (meta.length) rows.push(`  metadata : ${meta.map(key => key + "=" + st.metadata[key]).join("   ")}`);
-      rows.push("");
-    });
-    const named = Object.keys(res.outputs || {});
-    if (named.length) rows.push("result: {" + named.map(key => key + ": " + JSON.stringify(res.outputs[key])).join(", ") + "}");
-    showDetail(rows.join("\n"));
-    setMsg(`Pipeline finished: ${res.stages.length} stage${res.stages.length === 1 ? "" : "s"}.`, "ok");
+    const res = await T.pipeline.step(
+      input,
+      { algorithm: step.algorithm, params: step.params },
+      {},
+      index + 1,
+      (state.pipeLog || []).length + 1);
+    const stage = res.stage;
+    stage.step = index + 1;
+    step.output = stage.output;
+    state.pipeLog.push(stage);
+    // Everything below this step now holds an out-of-date output, so make it run again.
+    for (let j = index + 1; j < state.pipe.length; j++) state.pipe[j].output = null;
+    els.output.value = asText(stage.output);
+    if (!quiet) setMsg("Stage " + stage.stage + " logged: " + stage.name + ".", "ok");
   } catch (err){
-    els.output.value = "";
-    setMsg(err.message || "Pipeline failed.", "bad");
+    return pipeFail(index, err.message || "That step failed.", quiet);
+  }
+
+  step.busy = false;
+  renderPipelineUI();
+  return true;
+}
+
+/* ---------- running every step in order (the old whole-pipeline run) ---------- */
+async function runAllSteps(){
+  if (!state.pipe || !state.pipe.length){ setMsg("Add at least one step first.", "bad"); return; }
+  els.run.disabled = true;
+  for (let i = 0; i < state.pipe.length; i++){
+    const ok = await runPipelineStep(i, { quiet: true });
+    if (!ok){
+      setMsg("Stopped at step " + (i + 1) + ".", "bad");
+      els.run.disabled = false;
+      return;
+    }
   }
   els.run.disabled = false;
+  setMsg("Ran all " + state.pipe.length + " steps; the log has " + (state.pipeLog || []).length + " stages.", "ok");
 }
 
 function renderCustomMeta(endpoint, runLabel, inputLabel){

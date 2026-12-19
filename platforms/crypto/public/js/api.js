@@ -214,6 +214,9 @@ const CryptoAPI = {
   pipeline: {
     algorithms: () => apiGet("/api/pipeline/algorithms"),
     run: (input, steps) => apiPost("/api/pipeline/run", { input, steps }),
+    // one step only: the data it is handed, the step entry, its position and the stage number
+    step: (data, step, meta, index, stage) =>
+      apiPost("/api/pipeline/step", { data, step, meta: meta || {}, index, stage }),
   },
   hashing: {
     md5:    (data) => apiPost("/api/hashing/md5",    { data }),

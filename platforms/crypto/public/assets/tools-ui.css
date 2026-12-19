@@ -100,6 +100,8 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
 .pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }
 .pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 .pipe-toolbar select{ width:auto; min-width:220px; }
+
+
 .pipe-note{ font-size:12.5px; color:var(--paper-faint); }
 .pipe-steps{ display:flex; flex-direction:column; gap:10px; }
 .pipe-step{ border:1px solid var(--line); border-left:3px solid var(--yg-red); background:rgba(143,10,16,.06);
@@ -112,3 +114,58 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
 .pipe-params{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:10px; margin-top:10px; }
 .pipe-params label{ display:block; font-size:12px; color:var(--paper-dim); margin-bottom:4px; }
 .pipe-empty{ border:1px dashed var(--line); padding:18px; text-align:center; color:var(--paper-faint); font-size:13px; }
+
+/* ---------- pipeline: dropdowns drawn in the site's own colours ----------
+   A native <select> popup is painted by the browser: white panel, pale text and
+   the browser's blue highlight, which is unreadable on this page. These dropdowns
+   keep the listbox behaviour and use the site's panel, border, text and red. */
+.pipe-select{ position:relative; display:inline-block; max-width:100%; }
+.pipe-select-button{ display:inline-flex; align-items:center; gap:14px; width:100%; min-width:240px;
+  background:#000; color:var(--paper); border:1px solid var(--line); border-radius:0;
+  font-family:var(--mono); font-size:13.5px; padding:10px 12px; text-align:left; cursor:pointer;
+  transition:border-color .25s, box-shadow .3s; }
+.pipe-select-button:hover{ border-color:var(--yg-red); }
+.pipe-select-button:focus-visible{ outline:none; border-color:var(--yg-red); box-shadow:0 0 0 1px var(--yg-red); }
+.pipe-select.is-open .pipe-select-button{ border-color:var(--yg-red); box-shadow:0 0 0 1px var(--yg-red); }
+.pipe-select-value{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pipe-select-value.is-placeholder{ color:var(--paper-faint); }
+.pipe-select-caret{ width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent;
+  border-top:6px solid var(--paper-dim); flex:none; }
+.pipe-select.is-open .pipe-select-caret{ border-top-color:var(--yg-red); }
+.pipe-select-menu{ position:absolute; z-index:40; top:calc(100% + 6px); left:0; min-width:100%; width:max-content;
+  max-width:min(430px,90vw); max-height:min(60vh,520px); overflow:auto; background:#0b0809; border:1px solid var(--line);
+  box-shadow:0 22px 48px rgba(0,0,0,.85); padding:6px 0; }
+.pipe-select-menu[hidden]{ display:none; }
+.pipe-select-group{ font-family:var(--mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--paper-faint); padding:10px 14px 4px; }
+.pipe-select-option{ display:flex; align-items:center; gap:16px; width:100%; background:transparent; border:0;
+  color:var(--paper); font-family:var(--mono); font-size:13px; padding:8px 14px; text-align:left; cursor:pointer; }
+.pipe-select-option:hover,.pipe-select-option:focus{ background:#8f0a10; color:#fff; outline:none; }
+.pipe-select-option.is-selected{ color:#fff; box-shadow:inset 3px 0 0 var(--yg-red); }
+.pipe-select-option.is-selected:hover,.pipe-select-option.is-selected:focus{ background:#a50c14; }
+.pipe-select-label{ flex:1; }
+.pipe-select-badge{ font-size:10px; letter-spacing:.08em; color:var(--paper-faint); }
+.pipe-select-option:hover .pipe-select-badge,.pipe-select-option:focus .pipe-select-badge{ color:rgba(255,255,255,.85); }
+
+/* the per-step input source uses the same dropdown, smaller */
+.pipe-source{ display:inline-block; }
+.pipe-source .pipe-select-button{ min-width:0; padding:6px 10px; font-size:12px; gap:10px; }
+.pipe-source .pipe-select-menu{ max-height:280px; }
+.pipe-source .pipe-select-option{ font-size:12px; padding:6px 12px; }
+.pipe-source-fixed{ font-family:var(--mono); font-size:12px; color:var(--paper-dim); }
+
+/* step card: the buttons sit together on the right, Run first */
+.pipe-step-head .btn{ margin-left:0; }
+.pipe-step-head .btn-run-step{ margin-left:auto; }
+.pipe-step-head .btn + .btn{ margin-left:8px; }
+.pipe-kind{ font-family:var(--mono); font-size:10.5px; letter-spacing:.08em; padding:2px 7px;
+  border:1px solid var(--line); color:var(--paper-dim); }
+.pipe-kind-decrypt,.pipe-kind-decode{ border-color:#c01820; color:#ffb3b8; background:rgba(143,10,16,.18); }
+.pipe-kind-hash{ color:var(--paper-faint); }
+.pipe-step-summary{ margin:6px 0 0; font-size:12.5px; color:var(--paper-faint); }
+.pipe-step-foot{ display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin-top:10px; }
+.pipe-source-wrap{ display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
+.pipe-source-label{ color:var(--paper-faint); }
+.pipe-status{ font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
+.pipe-status.bad{ color:#ff8c92; }
+.pipe-step-bad{ border-left-color:#ff2d3a; }

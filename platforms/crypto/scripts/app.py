@@ -740,6 +740,34 @@ def pipeline_run_route():
         return err(str(e))
 
 
+@app.route("/api/pipeline/step", methods=["POST"])
+def pipeline_step_route():
+    """Run one single pipeline step - the builder's per-step Run buttons use this.
+
+    Body: {"step": {"algorithm": ..., "params": {...}}, "data": "...",
+           "meta": {...}, "index": 3, "stage": 7}
+    `data` is the output of the step above (or the plaintext input for the first
+    step); `index` is the step's position in the builder and `stage` is the
+    number this stage will carry in the page's stage log. Both are optional.
+    """
+    data = get_json()
+    try:
+        entry = data.get("step")
+        if entry is None and data.get("algorithm"):
+            entry = {"algorithm": data.get("algorithm"), "params": data.get("params") or {}}
+        payload = data.get("data")
+        if payload is None:
+            payload = data.get("input", "")
+        meta = data.get("meta") or {}
+        if not isinstance(meta, dict):
+            raise ValueError("'meta' must be an object.")
+        return ok(pipeline_core.run_step(entry, payload, meta,
+                                         index=data.get("index", 1),
+                                         stage=data.get("stage")))
+    except ValueError as e:
+        return err(str(e))
+
+
 # ---------------------------------------------------- FILE ENCRYPT / DECRYPT
 @app.route("/api/file/transform", methods=["POST"])
 def file_transform_route():

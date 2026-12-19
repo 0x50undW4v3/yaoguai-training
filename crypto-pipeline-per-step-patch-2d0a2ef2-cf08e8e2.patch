@@ -1,0 +1,1152 @@
+diff --git a/platforms/crypto/public/assets/tools-ui.css b/platforms/crypto/public/assets/tools-ui.css
+index 8699830..8473ff2 100644
+--- a/platforms/crypto/public/assets/tools-ui.css
++++ b/platforms/crypto/public/assets/tools-ui.css
+@@ -100,6 +100,8 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
+ .pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }
+ .pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+ .pipe-toolbar select{ width:auto; min-width:220px; }
++
++
+ .pipe-note{ font-size:12.5px; color:var(--paper-faint); }
+ .pipe-steps{ display:flex; flex-direction:column; gap:10px; }
+ .pipe-step{ border:1px solid var(--line); border-left:3px solid var(--yg-red); background:rgba(143,10,16,.06);
+@@ -112,3 +114,58 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
+ .pipe-params{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:10px; margin-top:10px; }
+ .pipe-params label{ display:block; font-size:12px; color:var(--paper-dim); margin-bottom:4px; }
+ .pipe-empty{ border:1px dashed var(--line); padding:18px; text-align:center; color:var(--paper-faint); font-size:13px; }
++
++/* ---------- pipeline: dropdowns drawn in the site's own colours ----------
++   A native <select> popup is painted by the browser: white panel, pale text and
++   the browser's blue highlight, which is unreadable on this page. These dropdowns
++   keep the listbox behaviour and use the site's panel, border, text and red. */
++.pipe-select{ position:relative; display:inline-block; max-width:100%; }
++.pipe-select-button{ display:inline-flex; align-items:center; gap:14px; width:100%; min-width:240px;
++  background:#000; color:var(--paper); border:1px solid var(--line); border-radius:0;
++  font-family:var(--mono); font-size:13.5px; padding:10px 12px; text-align:left; cursor:pointer;
++  transition:border-color .25s, box-shadow .3s; }
++.pipe-select-button:hover{ border-color:var(--yg-red); }
++.pipe-select-button:focus-visible{ outline:none; border-color:var(--yg-red); box-shadow:0 0 0 1px var(--yg-red); }
++.pipe-select.is-open .pipe-select-button{ border-color:var(--yg-red); box-shadow:0 0 0 1px var(--yg-red); }
++.pipe-select-value{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
++.pipe-select-value.is-placeholder{ color:var(--paper-faint); }
++.pipe-select-caret{ width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent;
++  border-top:6px solid var(--paper-dim); flex:none; }
++.pipe-select.is-open .pipe-select-caret{ border-top-color:var(--yg-red); }
++.pipe-select-menu{ position:absolute; z-index:40; top:calc(100% + 6px); left:0; min-width:100%; width:max-content;
++  max-width:min(430px,90vw); max-height:min(60vh,520px); overflow:auto; background:#0b0809; border:1px solid var(--line);
++  box-shadow:0 22px 48px rgba(0,0,0,.85); padding:6px 0; }
++.pipe-select-menu[hidden]{ display:none; }
++.pipe-select-group{ font-family:var(--mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase;
++  color:var(--paper-faint); padding:10px 14px 4px; }
++.pipe-select-option{ display:flex; align-items:center; gap:16px; width:100%; background:transparent; border:0;
++  color:var(--paper); font-family:var(--mono); font-size:13px; padding:8px 14px; text-align:left; cursor:pointer; }
++.pipe-select-option:hover,.pipe-select-option:focus{ background:#8f0a10; color:#fff; outline:none; }
++.pipe-select-option.is-selected{ color:#fff; box-shadow:inset 3px 0 0 var(--yg-red); }
++.pipe-select-option.is-selected:hover,.pipe-select-option.is-selected:focus{ background:#a50c14; }
++.pipe-select-label{ flex:1; }
++.pipe-select-badge{ font-size:10px; letter-spacing:.08em; color:var(--paper-faint); }
++.pipe-select-option:hover .pipe-select-badge,.pipe-select-option:focus .pipe-select-badge{ color:rgba(255,255,255,.85); }
++
++/* the per-step input source uses the same dropdown, smaller */
++.pipe-source{ display:inline-block; }
++.pipe-source .pipe-select-button{ min-width:0; padding:6px 10px; font-size:12px; gap:10px; }
++.pipe-source .pipe-select-menu{ max-height:280px; }
++.pipe-source .pipe-select-option{ font-size:12px; padding:6px 12px; }
++.pipe-source-fixed{ font-family:var(--mono); font-size:12px; color:var(--paper-dim); }
++
++/* step card: the buttons sit together on the right, Run first */
++.pipe-step-head .btn{ margin-left:0; }
++.pipe-step-head .btn-run-step{ margin-left:auto; }
++.pipe-step-head .btn + .btn{ margin-left:8px; }
++.pipe-kind{ font-family:var(--mono); font-size:10.5px; letter-spacing:.08em; padding:2px 7px;
++  border:1px solid var(--line); color:var(--paper-dim); }
++.pipe-kind-decrypt,.pipe-kind-decode{ border-color:#c01820; color:#ffb3b8; background:rgba(143,10,16,.18); }
++.pipe-kind-hash{ color:var(--paper-faint); }
++.pipe-step-summary{ margin:6px 0 0; font-size:12.5px; color:var(--paper-faint); }
++.pipe-step-foot{ display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin-top:10px; }
++.pipe-source-wrap{ display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
++.pipe-source-label{ color:var(--paper-faint); }
++.pipe-status{ font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
++.pipe-status.bad{ color:#ff8c92; }
++.pipe-step-bad{ border-left-color:#ff2d3a; }
+diff --git a/platforms/crypto/public/assets/user-manual.md b/platforms/crypto/public/assets/user-manual.md
+index b9ddda9..42b467d 100644
+--- a/platforms/crypto/public/assets/user-manual.md
++++ b/platforms/crypto/public/assets/user-manual.md
+@@ -76,7 +76,7 @@ Under **Crack a hash**, three dedicated modes assist with CTF challenges and aud
+ - **Diffie-Hellman**: **Parameters** picks a demo prime p and a generator g, **Public key** turns a private key into a public key, **Shared secret** computes the shared number from the other side's public key, and **Two-party demo** runs a whole exchange for both sides.
+ - **DSS signatures**: **Parameters** picks p, q and g, **Key pair** creates the private key x and public key y, **Sign** signs the message in the input box, and **Verify** checks a signature against y.
+ - **RSA key generation**: produces a full key pair and shows p, q, n, phi(n), e and d.
+-- **Pipeline**: chain algorithms in one run. Pick a step, add it, fill in its parameters, then press **Run pipeline**. Every step receives the previous step's output plus the key/context metadata, and the stage log shows each step's input, output and metadata. **Load DES -> SHA-1 example** fills in the example from the project brief: `Hello Lab` -> DES encrypt with K1 -> SHA-1 over the ciphertext, returning `{ciphertext, digest}`.
++- **Pipeline**: chain algorithms one step at a time. Pick an algorithm, add it, fill in its parameters, then press **Run step** on that card: the step works on the output of the step above (the input box for the first step) and appends one stage to the stage log under the builder, so the log grows as you work and nothing already logged is run again. Steps are grouped in the picker as **Decrypt / decode**, **Encrypt / encode**, **Symmetric** (RC4, XOR: the same step both ways) and **Hash** (one-way). Each card's **input** dropdown picks where its data comes from: the step above, the input box, or any earlier step's output, which is how you decrypt a ciphertext that a hash step sits after. **Remove** deletes a step, **Clear log** empties the stage log, **Reset builder** clears both, and **Run all steps** still runs the whole chain from the top. The stage log shows each stage's number, algorithm, parameters, input, output, named outputs and time in ms; a step that fails shows its error on the card and leaves the log untouched. **Load DES -> SHA-1 example** fills in the example from the project brief: `Hello Lab` -> DES encrypt with K1 -> SHA-1 over the ciphertext, returning `{ciphertext, digest}`.
+ 
+ ---
+ 
+diff --git a/platforms/crypto/public/js/api.js b/platforms/crypto/public/js/api.js
+index 2e43096..0b82b04 100644
+--- a/platforms/crypto/public/js/api.js
++++ b/platforms/crypto/public/js/api.js
+@@ -214,6 +214,9 @@ const CryptoAPI = {
+   pipeline: {
+     algorithms: () => apiGet("/api/pipeline/algorithms"),
+     run: (input, steps) => apiPost("/api/pipeline/run", { input, steps }),
++    // one step only: the data it is handed, the step entry, its position and the stage number
++    step: (data, step, meta, index, stage) =>
++      apiPost("/api/pipeline/step", { data, step, meta: meta || {}, index, stage }),
+   },
+   hashing: {
+     md5:    (data) => apiPost("/api/hashing/md5",    { data }),
+diff --git a/platforms/crypto/public/js/tools.js b/platforms/crypto/public/js/tools.js
+index 55bfbb2..4d36184 100644
+--- a/platforms/crypto/public/js/tools.js
++++ b/platforms/crypto/public/js/tools.js
+@@ -157,7 +157,7 @@ const TOOLS = [
+ 
+   { group: "Pipeline" },
+   { id: "pipeline", name: "Pipeline", custom: "pipeline",
+-    desc: "Chain several algorithms in one run. Every step receives the previous step's output plus the key/context metadata, and every stage is logged. Try the example: plaintext -> DES encrypt with K1 -> SHA-1 over the ciphertext.",
++    desc: "Build a pipeline one step at a time. Every step has its own Run button: it works on the output of the step above and adds one stage to the log, so you can encrypt, look, decrypt and watch it unwind without re-running what came before. Run all steps still runs the whole chain.",
+     modes: [] },
+ 
+   { group: "File Crypto" },
+@@ -1113,7 +1113,7 @@ function selectTool(id){
+     renderFileDecryptUI();
+   } else if (t.custom === "pipeline") {
+     els.modes.style.display = "none";
+-    renderCustomMeta("/api/pipeline/run", "Run pipeline", "Plaintext input");
++    renderCustomMeta("/api/pipeline/step", "Run all steps", "Plaintext input");
+     renderPipelineUI();
+   } else if (t.custom === "rsa-keygen") {
+     els.modes.style.display = "none";
+@@ -1128,7 +1128,7 @@ function selectTool(id){
+ 
+ async function run(){
+   if (!state.tool || state.tool.id === "file-encrypt" || state.tool.id === "file-decrypt") return;
+-  if (state.tool.custom === "pipeline") return runPipeline();
++  if (state.tool.custom === "pipeline") return runAllSteps();
+   if (state.tool.custom === "rsa-keygen") return runRsaKeygen();
+   const t = state.tool, m = t.modes[state.mode];
+   if (!m) return;
+@@ -1357,143 +1357,423 @@ async function runRsaKeygen(){
+   els.run.disabled = false;
+ }
+ 
+-/* ---------- pipeline builder ---------- */
++/* ---------- pipeline builder: one step at a time ---------- */
+ let PIPE_ALGORITHMS = null;
++let PIPE_MAX_STAGES = 12;
++
++/* Steps are grouped by kind in the picker, so encrypt and decrypt are never mixed up. */
++const PIPE_KIND_BADGE = {
++  encrypt: "ENCRYPT", decrypt: "DECRYPT", encode: "ENCODE", decode: "DECODE",
++  symmetric: "SYMMETRIC", hash: "HASH",
++};
++const PIPE_GROUPS = [
++  { label: "Decrypt / decode", kinds: ["decrypt", "decode"] },
++  { label: "Encrypt / encode", kinds: ["encrypt", "encode"] },
++  { label: "Symmetric - the same step both ways", kinds: ["symmetric"] },
++  { label: "Hash - one-way", kinds: ["hash"] },
++];
+ 
+ async function loadPipelineAlgorithms(){
+   if (PIPE_ALGORITHMS) return PIPE_ALGORITHMS;
+   const res = await T.pipeline.algorithms();
+   PIPE_ALGORITHMS = res.algorithms || [];
++  if (res.max_stages) PIPE_MAX_STAGES = res.max_stages;
+   return PIPE_ALGORITHMS;
+ }
+ 
+-function pipeStepFor(algorithm){
+-  const def = (PIPE_ALGORITHMS || []).find(a => a.id === algorithm);
+-  const params = {};
+-  if (def) (def.params || []).forEach(p => { params[p.id] = ""; });
+-  return { algorithm, params };
++function pipeDef(algorithm){
++  return (PIPE_ALGORITHMS || []).find(a => a.id === algorithm) || { name: algorithm, params: [], summary: "" };
+ }
+ 
+-function pipeButton(label, onClick){
++function pipeNode(tag, className, text){
++  const node = document.createElement(tag);
++  if (className) node.className = className;
++  if (text != null) node.textContent = text;
++  return node;
++}
++
++function pipeButton(label, onClick, extraClass){
+   const button = document.createElement("button");
+   button.type = "button";
+-  button.className = "btn btn-ghost btn-sm";
++  button.className = "btn btn-ghost btn-sm" + (extraClass ? " " + extraClass : "");
+   button.textContent = label;
+   button.addEventListener("click", onClick);
+   return button;
+ }
+ 
++/* ---------- a dropdown that wears the site's own colours ----------
++   A native <select> paints its popup itself: white panel, pale text, the
++   browser's blue highlight. This keeps the same listbox semantics but draws
++   the panel, the border, the text and the highlight in the site's colours. */
++function pipeSelect(spec, onPick){
++  const wrap = pipeNode("div", "pipe-select" + (spec.className ? " " + spec.className : ""));
++  const button = pipeNode("button", "pipe-select-button");
++  button.type = "button";
++  button.setAttribute("aria-haspopup", "listbox");
++  button.setAttribute("aria-expanded", "false");
++  if (spec.ariaLabel) button.setAttribute("aria-label", spec.ariaLabel);
++  const valueEl = pipeNode("span", "pipe-select-value");
++  button.append(valueEl, pipeNode("span", "pipe-select-caret"));
++
++  const menu = pipeNode("div", "pipe-select-menu");
++  menu.setAttribute("role", "listbox");
++  menu.hidden = true;
++  wrap.append(button, menu);
++
++  let current = spec.value == null ? "" : spec.value;
++  const items = [];
++
++  spec.options.forEach(option => {
++    if (option.group){ menu.appendChild(pipeNode("div", "pipe-select-group", option.group)); return; }
++    const item = pipeNode("button", "pipe-select-option");
++    item.type = "button";
++    item.setAttribute("role", "option");
++    item.dataset.value = option.value;
++    item.appendChild(pipeNode("span", "pipe-select-label", option.label));
++    if (option.badge) item.appendChild(pipeNode("span", "pipe-select-badge", option.badge));
++    item.addEventListener("click", () => choose(option.value));
++    menu.appendChild(item);
++    items.push(item);
++  });
++
++  function labelFor(value){
++    const found = spec.options.find(o => o.value === value && !o.group);
++    return found ? found.label : (spec.placeholder || "");
++  }
++  function paint(){
++    valueEl.textContent = labelFor(current);
++    valueEl.classList.toggle("is-placeholder", current === "");
++    wrap.dataset.value = current;
++    items.forEach(item => {
++      const on = item.dataset.value === current;
++      item.classList.toggle("is-selected", on);
++      item.setAttribute("aria-selected", on ? "true" : "false");
++    });
++  }
++  function close(){
++    menu.hidden = true;
++    wrap.classList.remove("is-open");
++    button.setAttribute("aria-expanded", "false");
++  }
++  function open(){
++    document.querySelectorAll(".pipe-select.is-open").forEach(other => {
++      if (other !== wrap){ other.classList.remove("is-open"); const m = other.querySelector(".pipe-select-menu"); if (m) m.hidden = true; }
++    });
++    menu.hidden = false;
++    wrap.classList.add("is-open");
++    button.setAttribute("aria-expanded", "true");
++    paint();
++    const active = items.find(item => item.dataset.value === current) || items[0];
++    if (active) active.focus();
++  }
++  function choose(value){
++    current = value;
++    paint();
++    close();
++    button.focus();
++    if (onPick) onPick(value);
++  }
++
++  button.addEventListener("click", (event) => { event.stopPropagation(); menu.hidden ? open() : close(); });
++  button.addEventListener("keydown", (event) => {
++    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " "){ event.preventDefault(); open(); }
++  });
++  menu.addEventListener("keydown", (event) => {
++    const at = items.indexOf(document.activeElement);
++    if (event.key === "ArrowDown"){ event.preventDefault(); (items[at + 1] || items[0]).focus(); }
++    else if (event.key === "ArrowUp"){ event.preventDefault(); (items[at - 1] || items[items.length - 1]).focus(); }
++    else if (event.key === "Escape"){ event.preventDefault(); close(); button.focus(); }
++  });
++
++  paint();
++  return { el: wrap, value: () => current, set: choose, close };
++}
++
++/* one listener for the whole page: a click outside an open dropdown closes it */
++document.addEventListener("click", (event) => {
++  document.querySelectorAll(".pipe-select.is-open").forEach(wrap => {
++    if (wrap.contains(event.target)) return;
++    wrap.classList.remove("is-open");
++    const menu = wrap.querySelector(".pipe-select-menu");
++    if (menu) menu.hidden = true;
++  });
++});
++
++/* A new step starts with the last value used for the same parameter (the DES key, RSA n, ...),
++   so adding a decrypt step after an encrypt step does not need the key typed twice. */
++function pipeCarriedParam(id){
++  for (let i = (state.pipe || []).length - 1; i >= 0; i--){
++    const value = state.pipe[i].params && state.pipe[i].params[id];
++    if (value) return value;
++  }
++  return "";
++}
++
++function pipeStepFor(algorithm){
++  const params = {};
++  (pipeDef(algorithm).params || []).forEach(p => { params[p.id] = pipeCarriedParam(p.id); });
++  return { algorithm, params, source: "prev", output: null, error: "", busy: false };
++}
++
++function pipeClip(value, limit){
++  const text = value == null ? "" : String(value);
++  const max = limit || 300;
++  return text.length > max ? text.slice(0, max) + " ...(+" + (text.length - max) + " chars)" : text;
++}
++
++/* ---------- the stage log: one block per executed stage, in the order they ran ---------- */
++function pipeStageLines(entry){
++  const rows = ["stage " + entry.stage + "  " + entry.name + "   [step " + (entry.step || entry.stage) + "]"];
++  const params = Object.keys(entry.params || {}).filter(k => String(entry.params[k] || "").trim() !== "");
++  rows.push("  params  : " + (params.length ? params.map(k => k + "=" + pipeClip(entry.params[k], 80)).join("   ") : "-"));
++  rows.push("  input   : " + pipeClip(entry.input));
++  rows.push("  output  : " + pipeClip(entry.output));
++  const named = Object.keys(entry.outputs || {});
++  if (named.length) rows.push("  outputs : " + named.map(k => k + " = " + pipeClip(entry.outputs[k], 120)).join("   "));
++  const meta = Object.keys(entry.metadata || {});
++  if (meta.length) rows.push("  metadata: " + meta.map(k => k + "=" + pipeClip(entry.metadata[k], 60)).join("   "));
++  rows.push("  ms      : " + entry.ms);
++  return rows;
++}
++
++function renderPipeLog(){
++  const log = state.pipeLog || [];
++  if (!log.length){ showDetail(""); return; }
++  const rows = ["stage log - " + log.length + " stage" + (log.length === 1 ? "" : "s") + ", newest last", ""];
++  log.forEach(entry => { rows.push(...pipeStageLines(entry)); rows.push(""); });
++  const named = {};
++  log.forEach(entry => Object.assign(named, entry.outputs || {}));
++  const keys = Object.keys(named);
++  if (keys.length) rows.push("named results: {" + keys.map(k => k + ": " + JSON.stringify(named[k])).join(", ") + "}");
++  showDetail(rows.join("\n"));
++  // keep the newest stage in view as the log grows
++  const box = $("tool-detail");
++  if (box) box.scrollTop = box.scrollHeight;
++}
++
++function pipeLastStage(stepIndex){
++  const log = state.pipeLog || [];
++  for (let i = log.length - 1; i >= 0; i--) if (log[i].step === stepIndex + 1) return log[i];
++  return null;
++}
++
++/* ---------- one card per step ---------- */
++function pipeSourceSelect(index, step){
++  const wrap = pipeNode("div", "pipe-source-wrap");
++  wrap.appendChild(pipeNode("span", "pipe-source-label", "from"));
++  if (index === 0){
++    wrap.appendChild(pipeNode("span", "pipe-source-fixed", "the input box"));
++    return wrap;
++  }
++  const options = [
++    { value: "prev", label: "step " + index + " output" },
++    { value: "input", label: "the input box" },
++  ];
++  for (let j = 0; j < index - 1; j++){
++    options.push({ value: "step:" + j, label: "step " + (j + 1) + " output (" + pipeDef(state.pipe[j].algorithm).name + ")" });
++  }
++  const select = pipeSelect({ options, value: step.source || "prev", className: "pipe-source",
++    ariaLabel: "Input for step " + (index + 1) }, (value) => { step.source = value; });
++  wrap.appendChild(select.el);
++  return wrap;
++}
++
++function pipeCard(step, index){
++  const def = pipeDef(step.algorithm);
++  const card = pipeNode("div", "pipe-step" + (step.error ? " pipe-step-bad" : ""));
++  const head = pipeNode("div", "pipe-step-head");
++  head.append(pipeNode("span", "pipe-num", String(index + 1)), pipeNode("strong", null, def.name));
++  const badge = PIPE_KIND_BADGE[def.kind || ""];
++  if (badge) head.appendChild(pipeNode("span", "pipe-kind pipe-kind-" + def.kind, badge));
++
++  const runBtn = pipeButton(step.busy ? "Running..." : "Run step", () => runPipelineStep(index), "btn-run-step");
++  runBtn.disabled = !!step.busy;
++  head.append(runBtn, pipeButton("Remove", () => { state.pipe.splice(index, 1); renderPipelineUI(); }));
++  card.appendChild(head);
++
++  if (def.summary) card.appendChild(pipeNode("p", "pipe-step-summary", def.summary));
++
++  if ((def.params || []).length){
++    const grid = pipeNode("div", "pipe-params");
++    def.params.forEach(p => {
++      const wrap = pipeNode("div");
++      wrap.appendChild(pipeNode("label", null, p.label || p.id));
++      const input = document.createElement("input");
++      input.type = "text";
++      input.value = step.params[p.id] != null ? step.params[p.id] : "";
++      input.placeholder = p.placeholder || "";
++      input.addEventListener("input", () => { step.params[p.id] = input.value; });
++      wrap.appendChild(input);
++      grid.appendChild(wrap);
++    });
++    card.appendChild(grid);
++  }
++
++  const foot = pipeNode("div", "pipe-step-foot");
++  foot.appendChild(pipeSourceSelect(index, step));
++  const status = pipeNode("span", "pipe-status" + (step.error ? " bad" : ""));
++  if (step.error) status.textContent = step.error;
++  else if (step.busy) status.textContent = "running...";
++  else if (step.output != null){
++    const entry = pipeLastStage(index);
++    status.textContent = (entry ? "stage " + entry.stage + " - " + entry.ms + " ms - " : "") + "output: " + pipeClip(step.output, 60);
++  } else status.textContent = "not run yet";
++  foot.appendChild(status);
++  card.appendChild(foot);
++  return card;
++}
++
++function pipePicker(algorithms){
++  const options = [{ value: "", label: "Choose an algorithm..." }];
++  const placed = new Set();
++  PIPE_GROUPS.forEach(group => {
++    const inGroup = algorithms.filter(a => group.kinds.indexOf(a.kind || "") !== -1 && !placed.has(a.id));
++    if (!inGroup.length) return;
++    options.push({ group: group.label });
++    inGroup.forEach(a => {
++      placed.add(a.id);
++      options.push({ value: a.id, label: a.name, badge: PIPE_KIND_BADGE[a.kind || ""] || "" });
++    });
++  });
++  algorithms.filter(a => !placed.has(a.id)).forEach(a => options.push({ value: a.id, label: a.name }));
++  if (!state.pipePick) state.pipePick = "";
++  const picker = pipeSelect({ options, value: state.pipePick, placeholder: "Choose an algorithm...",
++    className: "pipe-picker", ariaLabel: "Algorithm to add" }, (value) => { state.pipePick = value; });
++  picker.el.id = "pipe-picker";
++  return picker;
++}
++
+ async function renderPipelineUI(){
+   els.params.innerHTML = "";
+   els.params.style.display = "";
+-  const container = document.createElement("div");
+-  container.className = "param-full pipe-builder";
++  const container = pipeNode("div", "param-full pipe-builder");
+   els.params.appendChild(container);
+ 
+   let algorithms;
+   try { algorithms = await loadPipelineAlgorithms(); }
+   catch (err){
+-    const fail = document.createElement("p");
+-    fail.className = "tool-msg bad";
+-    fail.textContent = "Could not load the pipeline steps: " + (err.message || "request failed");
+-    container.appendChild(fail);
++    container.appendChild(pipeNode("p", "tool-msg bad", "Could not load the pipeline steps: " + (err.message || "request failed")));
+     return;
+   }
+   if (!state.pipe) state.pipe = [];
+-
+-  const toolbar = document.createElement("div");
+-  toolbar.className = "pipe-toolbar";
+-  const picker = document.createElement("select");
+-  picker.id = "pipe-picker";
+-  algorithms.forEach(a => {
+-    const option = document.createElement("option");
+-    option.value = a.id; option.textContent = a.name;
+-    picker.appendChild(option);
+-  });
+-  toolbar.append(picker,
+-    pipeButton("+ Add step", () => { state.pipe.push(pipeStepFor(picker.value)); renderPipelineUI(); }),
++  if (!state.pipeLog) state.pipeLog = [];
++
++  const toolbar = pipeNode("div", "pipe-toolbar");
++  const picker = pipePicker(algorithms);
++  toolbar.append(picker.el,
++    pipeButton("+ Add step", () => {
++      const algorithm = state.pipePick || "";
++      if (!algorithm){ setMsg("Pick an algorithm to add first.", "bad"); return; }
++      if (state.pipe.length >= PIPE_MAX_STAGES){ setMsg("A pipeline can have at most " + PIPE_MAX_STAGES + " steps.", "bad"); return; }
++      state.pipe.push(pipeStepFor(algorithm));
++      setMsg("");
++      renderPipelineUI();
++    }),
+     pipeButton("Load DES -> SHA-1 example", () => {
+       state.pipe = [pipeStepFor("des_encrypt"), pipeStepFor("sha1")];
+       state.pipe[0].params.key = "K1K1K1K1";
++      state.pipeLog = [];
+       els.input.value = "Hello Lab";
++      els.output.value = "";
++      setMsg("Example loaded. Press Run step on step 1, then on step 2.", "ok");
+       renderPipelineUI();
+     }),
+-    pipeButton("Clear steps", () => { state.pipe = []; renderPipelineUI(); }));
++    pipeButton("Clear log", () => { state.pipeLog = []; renderPipeLog(); setMsg("Stage log cleared."); }),
++    pipeButton("Reset builder", () => { state.pipe = []; state.pipeLog = []; els.output.value = ""; setMsg(""); renderPipelineUI(); }));
+   container.appendChild(toolbar);
++  container.appendChild(pipeNode("p", "pipe-note",
++    "Each step has its own Run button: it works on the output of the step above and adds one stage to the log. Nothing already logged is re-run."));
+ 
+-  const list = document.createElement("div");
+-  list.className = "pipe-steps";
++  const list = pipeNode("div", "pipe-steps");
+   if (!state.pipe.length){
+-    const empty = document.createElement("div");
+-    empty.className = "pipe-empty";
+-    empty.textContent = "No steps yet. Pick an algorithm above and add it, or load the DES -> SHA-1 example.";
+-    list.appendChild(empty);
++    list.appendChild(pipeNode("div", "pipe-empty",
++      "No steps yet. Pick an algorithm above and add it - every step you add gets its own Run button."));
+   }
+-  state.pipe.forEach((step, index) => {
+-    const def = algorithms.find(a => a.id === step.algorithm) || { name: step.algorithm, params: [], summary: "" };
+-    const card = document.createElement("div");
+-    card.className = "pipe-step";
+-    const head = document.createElement("div");
+-    head.className = "pipe-step-head";
+-    const number = document.createElement("span");
+-    number.className = "pipe-num";
+-    number.textContent = String(index + 1);
+-    const title = document.createElement("strong");
+-    title.textContent = def.name;
+-    head.append(number, title,
+-      pipeButton("Remove", () => { state.pipe.splice(index, 1); renderPipelineUI(); }));
+-    const summary = document.createElement("p");
+-    summary.textContent = def.summary || "";
+-    card.append(head, summary);
+-
+-    if ((def.params || []).length){
+-      const grid = document.createElement("div");
+-      grid.className = "pipe-params";
+-      def.params.forEach(p => {
+-        const wrap = document.createElement("div");
+-        const lab = document.createElement("label");
+-        lab.textContent = p.label || p.id;
+-        const input = document.createElement("input");
+-        input.type = "text";
+-        input.value = step.params[p.id] != null ? step.params[p.id] : "";
+-        input.placeholder = p.placeholder || "";
+-        input.addEventListener("input", () => { step.params[p.id] = input.value; });
+-        wrap.append(lab, input);
+-        grid.appendChild(wrap);
+-      });
+-      card.appendChild(grid);
+-    }
+-    list.appendChild(card);
+-  });
++  state.pipe.forEach((step, index) => list.appendChild(pipeCard(step, index)));
+   container.appendChild(list);
++
++  renderPipeLog();
+ }
+ 
+-async function runPipeline(){
+-  if (!state.pipe || !state.pipe.length){ setMsg("Add at least one step first.", "bad"); return; }
+-  const input = els.input.value;
+-  if (!input){ setMsg("Enter some input first.", "bad"); return; }
+-  els.run.disabled = true; setMsg("Running the pipeline…");
++/* ---------- running one step ---------- */
++function pipeInputFor(index){
++  const step = state.pipe[index];
++  const source = step.source || "prev";
++  if (source === "input") return els.input.value;
++  if (source.indexOf("step:") === 0){
++    const j = Number(source.slice(5));
++    const other = state.pipe[j];
++    if (!other || other.output == null) throw new Error("Step " + (j + 1) + " has no output yet. Run it first.");
++    return other.output;
++  }
++  if (index === 0) return els.input.value;
++  const above = state.pipe[index - 1];
++  if (above.output == null) throw new Error("Step " + index + " has no output yet. Run step " + index + " first.");
++  return above.output;
++}
++
++function pipeFail(index, message, quiet){
++  const step = state.pipe[index];
++  if (step){ step.busy = false; step.error = message; }
++  if (!quiet) setMsg(message, "bad");
++  renderPipelineUI();
++  return false;
++}
++
++async function runPipelineStep(index, options){
++  const quiet = !!(options && options.quiet);
++  const step = state.pipe[index];
++  if (!step || step.busy) return false;
++
++  let input;
++  try { input = pipeInputFor(index); }
++  catch (err){ return pipeFail(index, err.message, quiet); }
++  if (input == null || String(input).trim() === ""){
++    return pipeFail(index, "There is no data for this step yet. Type an input, or run the step it takes its data from.", quiet);
++  }
++
++  step.error = ""; step.busy = true;
++  if (!quiet) setMsg("Running step " + (index + 1) + ": " + pipeDef(step.algorithm).name + "...");
++  renderPipelineUI();
++
+   try {
+-    const res = await T.pipeline.run(input, state.pipe.map(s => ({ algorithm: s.algorithm, params: s.params })));
+-    els.output.value = res.output;
+-    const rows = [];
+-    res.stages.forEach(st => {
+-      rows.push(`stage ${st.stage}  ${st.name}`);
+-      rows.push(`  input    : ${st.input}`);
+-      rows.push(`  output   : ${st.output}`);
+-      const meta = Object.keys(st.metadata || {});
+-      if (meta.length) rows.push(`  metadata : ${meta.map(key => key + "=" + st.metadata[key]).join("   ")}`);
+-      rows.push("");
+-    });
+-    const named = Object.keys(res.outputs || {});
+-    if (named.length) rows.push("result: {" + named.map(key => key + ": " + JSON.stringify(res.outputs[key])).join(", ") + "}");
+-    showDetail(rows.join("\n"));
+-    setMsg(`Pipeline finished: ${res.stages.length} stage${res.stages.length === 1 ? "" : "s"}.`, "ok");
++    const res = await T.pipeline.step(
++      input,
++      { algorithm: step.algorithm, params: step.params },
++      {},
++      index + 1,
++      (state.pipeLog || []).length + 1);
++    const stage = res.stage;
++    stage.step = index + 1;
++    step.output = stage.output;
++    state.pipeLog.push(stage);
++    // Everything below this step now holds an out-of-date output, so make it run again.
++    for (let j = index + 1; j < state.pipe.length; j++) state.pipe[j].output = null;
++    els.output.value = asText(stage.output);
++    if (!quiet) setMsg("Stage " + stage.stage + " logged: " + stage.name + ".", "ok");
+   } catch (err){
+-    els.output.value = "";
+-    setMsg(err.message || "Pipeline failed.", "bad");
++    return pipeFail(index, err.message || "That step failed.", quiet);
++  }
++
++  step.busy = false;
++  renderPipelineUI();
++  return true;
++}
++
++/* ---------- running every step in order (the old whole-pipeline run) ---------- */
++async function runAllSteps(){
++  if (!state.pipe || !state.pipe.length){ setMsg("Add at least one step first.", "bad"); return; }
++  els.run.disabled = true;
++  for (let i = 0; i < state.pipe.length; i++){
++    const ok = await runPipelineStep(i, { quiet: true });
++    if (!ok){
++      setMsg("Stopped at step " + (i + 1) + ".", "bad");
++      els.run.disabled = false;
++      return;
++    }
+   }
+   els.run.disabled = false;
++  setMsg("Ran all " + state.pipe.length + " steps; the log has " + (state.pipeLog || []).length + " stages.", "ok");
+ }
+ 
+ function renderCustomMeta(endpoint, runLabel, inputLabel){
+diff --git a/platforms/crypto/scripts/README.md b/platforms/crypto/scripts/README.md
+index 114a0b3..27cbb6e 100644
+--- a/platforms/crypto/scripts/README.md
++++ b/platforms/crypto/scripts/README.md
+@@ -22,7 +22,7 @@ consumed by a front-end web app.
+ | Asymmetric | RSA (key generation, encryption, decryption) | Yes (detailed, worked example) | Yes - manual, `rsa_core.py`; `/api/encryption/rsa/generate-keys` returns p, q, n, phi(n), e and d |
+ | Asymmetric | Diffie-Hellman key exchange | Yes (detailed, worked example) | Yes - manual, `dh_core.py`; `/api/keyexchange/dh/parameters`, `/public-key`, `/shared-secret` and a two-party `/exchange`. Demo-sized primes (8-64 bits) |
+ | Asymmetric | Digital Signature Standard (DSS/DSA sign and verify) | Yes | Yes - manual, `dss_core.py`; `/api/signature/dss/parameters`, `/keygen`, `/sign`, `/verify`. Simplified parameters: 16-bit q over a 32-bit p |
+-| Composition | Pipeline mode (chain several algorithms in one run) | Requested explicitly | Yes - `pipeline_core.py`; `GET /api/pipeline/algorithms` and `POST /api/pipeline/run`. Each step takes the standard payload (data + key/context metadata) and returns the next one; every stage is logged |
++| Composition | Pipeline mode: build it a step at a time (chain several algorithms) | Requested explicitly | Yes - `pipeline_core.py`; `GET /api/pipeline/algorithms`, `POST /api/pipeline/run` and `POST /api/pipeline/step`. Each step takes the standard payload (data + key/context metadata) and returns the next one; every step has its own Run button and every stage is logged as it runs |
+ | Hashing | Hash function concept, use cases | Yes | N/A (concept) |
+ | Hashing | MD5 (full algorithm: padding, buffers, 4 rounds of 16 steps) | Yes (detailed) | Yes - manual, `md5_core.py` |
+ | Hashing | SHA-1 | Requested explicitly (slides mention it by name only) | Yes - manual, `sha1_core.py` |
+@@ -200,13 +200,20 @@ convenience, not a secure key-derivation function.
+ 
+ | Method | Endpoint | Body |
+ |---|---|---|
+-| GET | `/api/pipeline/algorithms` | every step id, name and its parameters |
++| GET | `/api/pipeline/algorithms` | every step id, name, kind and its parameters |
+ | POST | `/api/pipeline/run` | `{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}` |
++| POST | `/api/pipeline/step` | `{"data": "Hello Lab", "step": {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, "index": 1, "stage": 1}` |
+ 
+ The pipeline returns `output` (the last step's data), `outputs` (the named
+ values, e.g. `{"ciphertext": ..., "digest": ...}`) and `stages` (input,
+ output and metadata for every step).
+ 
++`/api/pipeline/step` runs exactly one step and returns one `stage`, which is
++what the builder's per-step **Run step** buttons use: `data` is the output of
++the step above (or the plaintext input for the first step), `index` is the
++step's position in the builder (used in error messages) and `stage` is the
++number the page gives that stage in its log. Neither number is required.
++
+ ### Cracking
+ 
+ | Method | Endpoint | Body |
+@@ -238,6 +245,10 @@ curl -X POST http://localhost:5000/api/pipeline/run \
+   -H "Content-Type: application/json" \
+   -d '{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}'
+ 
++curl -X POST http://localhost:5000/api/pipeline/step \
++  -H "Content-Type: application/json" \
++  -d '{"data": "Hello Lab", "step": {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, "index": 1, "stage": 1}'
++
+ curl -X POST http://localhost:5000/api/crack/john \
+   -H "Content-Type: application/json" \
+   -d '{"hash": "5d41402abc4b2a76b9719d911017c592", "hash_type": "md5"}'
+diff --git a/platforms/crypto/scripts/app.py b/platforms/crypto/scripts/app.py
+index 6d88d0d..985a691 100644
+--- a/platforms/crypto/scripts/app.py
++++ b/platforms/crypto/scripts/app.py
+@@ -740,6 +740,34 @@ def pipeline_run_route():
+         return err(str(e))
+ 
+ 
++@app.route("/api/pipeline/step", methods=["POST"])
++def pipeline_step_route():
++    """Run one single pipeline step - the builder's per-step Run buttons use this.
++
++    Body: {"step": {"algorithm": ..., "params": {...}}, "data": "...",
++           "meta": {...}, "index": 3, "stage": 7}
++    `data` is the output of the step above (or the plaintext input for the first
++    step); `index` is the step's position in the builder and `stage` is the
++    number this stage will carry in the page's stage log. Both are optional.
++    """
++    data = get_json()
++    try:
++        entry = data.get("step")
++        if entry is None and data.get("algorithm"):
++            entry = {"algorithm": data.get("algorithm"), "params": data.get("params") or {}}
++        payload = data.get("data")
++        if payload is None:
++            payload = data.get("input", "")
++        meta = data.get("meta") or {}
++        if not isinstance(meta, dict):
++            raise ValueError("'meta' must be an object.")
++        return ok(pipeline_core.run_step(entry, payload, meta,
++                                         index=data.get("index", 1),
++                                         stage=data.get("stage")))
++    except ValueError as e:
++        return err(str(e))
++
++
+ # ---------------------------------------------------- FILE ENCRYPT / DECRYPT
+ @app.route("/api/file/transform", methods=["POST"])
+ def file_transform_route():
+diff --git a/platforms/crypto/scripts/pipeline_core.py b/platforms/crypto/scripts/pipeline_core.py
+index 5d7266c..9f6d97a 100644
+--- a/platforms/crypto/scripts/pipeline_core.py
++++ b/platforms/crypto/scripts/pipeline_core.py
+@@ -30,6 +30,7 @@ class PipelineStep:
+     id = ""
+     name = ""
+     summary = ""
++    kind = ""          # encrypt / decrypt / encode / decode / symmetric / hash - groups the picker
+     params = ()        # tuple of {"id", "label", "required", "placeholder", "default"}
+     produces = None    # name the step's output is recorded under
+ 
+@@ -41,6 +42,7 @@ class PipelineStep:
+             "id": self.id,
+             "name": self.name,
+             "summary": self.summary,
++            "kind": self.kind,
+             "params": [dict(p) for p in self.params],
+             "produces": self.produces,
+         }
+@@ -64,10 +66,19 @@ def _int_param(step, meta, name):
+         raise ValueError(f"{step.name}: '{name}' must be a whole number.")
+ 
+ 
++def _optional_param(step, meta, name):
++    """Read a parameter that may be left empty."""
++    value = str((meta.get("params") or {}).get(name, "") or "").strip()
++    if not value:
++        value = str(meta.get(name, "") or "").strip()
++    return value or None
++
++
+ class HexEncodeStep(PipelineStep):
+     id = "hex_encode"
+     name = "Hex encode"
+     summary = "Write the data as hexadecimal text."
++    kind = "encode"
+     produces = "hex"
+ 
+     def run(self, data, meta):
+@@ -78,6 +89,7 @@ class HexDecodeStep(PipelineStep):
+     id = "hex_decode"
+     name = "Hex decode"
+     summary = "Read hexadecimal text back into plain text."
++    kind = "decode"
+ 
+     def run(self, data, meta):
+         return encoding.hex_decode(data), {}, {}
+@@ -87,6 +99,7 @@ class Base64EncodeStep(PipelineStep):
+     id = "base64_encode"
+     name = "Base64 encode"
+     summary = "Write the data as Base64 text."
++    kind = "encode"
+     produces = "base64"
+ 
+     def run(self, data, meta):
+@@ -97,6 +110,7 @@ class Base64DecodeStep(PipelineStep):
+     id = "base64_decode"
+     name = "Base64 decode"
+     summary = "Read Base64 text back into plain text."
++    kind = "decode"
+ 
+     def run(self, data, meta):
+         return encoding.base64_decode(data), {}, {}
+@@ -106,6 +120,7 @@ class DesEncryptStep(PipelineStep):
+     id = "des_encrypt"
+     name = "DES encrypt"
+     summary = "Encrypt with DES (key padded or cut to 8 bytes). Output is Base64."
++    kind = "encrypt"
+     params = ({"id": "key", "label": "DES key", "required": True, "placeholder": "8-byte key"},)
+     produces = "ciphertext"
+ 
+@@ -119,6 +134,7 @@ class DesDecryptStep(PipelineStep):
+     id = "des_decrypt"
+     name = "DES decrypt"
+     summary = "Decrypt Base64, hex or decimal DES ciphertext."
++    kind = "decrypt"
+     params = ({"id": "key", "label": "DES key", "required": True, "placeholder": "8-byte key"},)
+ 
+     def run(self, data, meta):
+@@ -126,10 +142,45 @@ class DesDecryptStep(PipelineStep):
+         return decryption.des_decrypt(data, key), {"key": key}, {}
+ 
+ 
++class TripleDesEncryptStep(PipelineStep):
++    id = "3des_encrypt"
++    name = "3DES encrypt"
++    summary = "Triple DES (EDE3). Leave key 3 empty to reuse key 1. Output is Base64."
++    kind = "encrypt"
++    params = ({"id": "key1", "label": "Key 1", "required": True, "placeholder": "8-byte key"},
++              {"id": "key2", "label": "Key 2", "required": True, "placeholder": "8-byte key"},
++              {"id": "key3", "label": "Key 3 (optional)", "required": False, "placeholder": "reuses key 1"})
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        key1 = _param(self, meta, "key1")
++        key2 = _param(self, meta, "key2")
++        key3 = _optional_param(self, meta, "key3")
++        ciphertext = encryption.triple_des_encrypt(data, key1, key2, key3)
++        return ciphertext, {"key1": key1, "key2": key2}, {"ciphertext": ciphertext}
++
++
++class TripleDesDecryptStep(PipelineStep):
++    id = "3des_decrypt"
++    name = "3DES decrypt"
++    summary = "Decrypt a 3DES ciphertext. Leave key 3 empty to reuse key 1."
++    kind = "decrypt"
++    params = ({"id": "key1", "label": "Key 1", "required": True, "placeholder": "8-byte key"},
++              {"id": "key2", "label": "Key 2", "required": True, "placeholder": "8-byte key"},
++              {"id": "key3", "label": "Key 3 (optional)", "required": False, "placeholder": "reuses key 1"})
++
++    def run(self, data, meta):
++        key1 = _param(self, meta, "key1")
++        key2 = _param(self, meta, "key2")
++        key3 = _optional_param(self, meta, "key3")
++        return decryption.triple_des_decrypt(data, key1, key2, key3), {"key1": key1, "key2": key2}, {}
++
++
+ class SdesEncryptStep(PipelineStep):
+     id = "sdes_encrypt"
+     name = "S-DES encrypt"
+     summary = "Encrypt one 8-bit block (binary in, binary out) with a 10-bit key."
++    kind = "encrypt"
+     params = ({"id": "key", "label": "10-bit key", "required": True, "placeholder": "1010000010"},)
+     produces = "ciphertext"
+ 
+@@ -143,6 +194,7 @@ class SdesDecryptStep(PipelineStep):
+     id = "sdes_decrypt"
+     name = "S-DES decrypt"
+     summary = "Decrypt one 8-bit block with a 10-bit key."
++    kind = "decrypt"
+     params = ({"id": "key", "label": "10-bit key", "required": True, "placeholder": "1010000010"},)
+ 
+     def run(self, data, meta):
+@@ -154,6 +206,7 @@ class AesEncryptStep(PipelineStep):
+     id = "aes_encrypt"
+     name = "AES-128 encrypt"
+     summary = "Encrypt with AES-128 (key padded or cut to 16 bytes). Output is Base64."
++    kind = "encrypt"
+     params = ({"id": "key", "label": "AES key", "required": True, "placeholder": "16-byte key"},)
+     produces = "ciphertext"
+ 
+@@ -167,6 +220,7 @@ class AesDecryptStep(PipelineStep):
+     id = "aes_decrypt"
+     name = "AES-128 decrypt"
+     summary = "Decrypt Base64, hex or decimal AES ciphertext."
++    kind = "decrypt"
+     params = ({"id": "key", "label": "AES key", "required": True, "placeholder": "16-byte key"},)
+ 
+     def run(self, data, meta):
+@@ -178,6 +232,7 @@ class Rc4Step(PipelineStep):
+     id = "rc4"
+     name = "RC4"
+     summary = "RC4 is symmetric: the same step encrypts and decrypts."
++    kind = "symmetric"
+     params = ({"id": "key", "label": "RC4 key", "required": True, "placeholder": "any key"},)
+     produces = "ciphertext"
+ 
+@@ -191,6 +246,7 @@ class XorStep(PipelineStep):
+     id = "xor"
+     name = "XOR"
+     summary = "Repeating-key XOR. Symmetric: the same step encrypts and decrypts."
++    kind = "symmetric"
+     params = ({"id": "key", "label": "XOR key", "required": True, "placeholder": "any key"},)
+     produces = "ciphertext"
+ 
+@@ -204,6 +260,7 @@ class Md5Step(PipelineStep):
+     id = "md5"
+     name = "MD5 hash"
+     summary = "Hash the data. A digest is one-way: nothing after it can undo it."
++    kind = "hash"
+     produces = "digest"
+ 
+     def run(self, data, meta):
+@@ -215,6 +272,7 @@ class Sha1Step(PipelineStep):
+     id = "sha1"
+     name = "SHA-1 hash"
+     summary = "Hash the data with SHA-1."
++    kind = "hash"
+     produces = "digest"
+ 
+     def run(self, data, meta):
+@@ -226,6 +284,7 @@ class Sha256Step(PipelineStep):
+     id = "sha256"
+     name = "SHA-256 hash"
+     summary = "Hash the data with SHA-256."
++    kind = "hash"
+     produces = "digest"
+ 
+     def run(self, data, meta):
+@@ -237,6 +296,7 @@ class RsaEncryptStep(PipelineStep):
+     id = "rsa_encrypt"
+     name = "RSA encrypt"
+     summary = "Encrypt a short message with the public exponent e and modulus n."
++    kind = "encrypt"
+     params = ({"id": "e", "label": "e (public exponent)", "required": True, "placeholder": "65537"},
+               {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
+     produces = "ciphertext"
+@@ -252,6 +312,7 @@ class RsaDecryptStep(PipelineStep):
+     id = "rsa_decrypt"
+     name = "RSA decrypt"
+     summary = "Decrypt an RSA ciphertext with the private exponent d and modulus n."
++    kind = "decrypt"
+     params = ({"id": "d", "label": "d (private exponent)", "required": True, "placeholder": "from key generation"},
+               {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
+ 
+@@ -263,8 +324,9 @@ class RsaDecryptStep(PipelineStep):
+ 
+ STEPS = (
+     HexEncodeStep, HexDecodeStep, Base64EncodeStep, Base64DecodeStep,
+-    DesEncryptStep, DesDecryptStep, SdesEncryptStep, SdesDecryptStep,
+-    AesEncryptStep, AesDecryptStep, Rc4Step, XorStep,
++    DesEncryptStep, DesDecryptStep, TripleDesEncryptStep, TripleDesDecryptStep,
++    SdesEncryptStep, SdesDecryptStep, AesEncryptStep, AesDecryptStep,
++    Rc4Step, XorStep,
+     Md5Step, Sha1Step, Sha256Step,
+     RsaEncryptStep, RsaDecryptStep,
+ )
+@@ -294,6 +356,65 @@ def _check_step(index, entry):
+     return algorithm, step, params
+ 
+ 
++def _run_one(index, entry, data, context):
++    """Validate one entry, run it on data, and return its stage plus the next data."""
++    algorithm, step, params = _check_step(index, entry)
++    context["params"] = params
++    started = time.perf_counter()
++    next_data, meta_updates, named = step.run(data, context)
++    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
++    context.update(meta_updates)
++    stage = {
++        "stage": index,
++        "algorithm": algorithm,
++        "name": step.name,
++        "kind": step.kind,
++        "summary": step.summary,
++        "params": params,
++        "input": data,
++        "output": next_data,
++        "outputs": named,
++        "metadata": dict(meta_updates),
++        "ms": elapsed_ms,
++    }
++    return stage, next_data
++
++
++def run_step(entry, data, meta=None, index=1, stage=None) -> dict:
++    """Run one single step on the data it is handed.
++
++    The builder's per-step Run buttons call this: each press runs that one step
++    on the data coming out of the step above it and returns a single stage, so
++    the page's stage log grows one honest stage at a time instead of the whole
++    prefix being re-run for every click.
++    """
++    data = "" if data is None else str(data)
++    if data.strip() == "":
++        raise ValueError("This step has no data to work on yet. Run the step above it first, or type an input.")
++
++    try:
++        position = max(1, int(index))
++    except (TypeError, ValueError):
++        position = 1
++
++    context = dict(meta or {})
++    context.setdefault("input", data)
++    result, next_data = _run_one(position, entry, data, context)
++
++    if stage is not None:
++        try:
++            result["stage"] = max(1, int(stage))
++        except (TypeError, ValueError):
++            pass
++
++    return {
++        "stage": result,
++        "output": next_data,
++        "outputs": result["outputs"],
++        "metadata": result["metadata"],
++    }
++
++
+ def run_pipeline(entries, data: str, meta=None) -> dict:
+     """Run the steps in order and return the final output plus the stage log."""
+     if not isinstance(entries, list) or not entries:
+@@ -310,26 +431,9 @@ def run_pipeline(entries, data: str, meta=None) -> dict:
+     stages = []
+ 
+     for index, entry in enumerate(entries, start=1):
+-        algorithm, step, params = _check_step(index, entry)
+-        context["params"] = params
+-        started = time.perf_counter()
+-        next_data, meta_updates, named = step.run(data, context)
+-        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+-        context.update(meta_updates)
+-        outputs.update(named)
+-        stages.append({
+-            "stage": index,
+-            "algorithm": algorithm,
+-            "name": step.name,
+-            "summary": step.summary,
+-            "params": params,
+-            "input": data,
+-            "output": next_data,
+-            "outputs": named,
+-            "metadata": {key: value for key, value in meta_updates.items()},
+-            "ms": elapsed_ms,
+-        })
+-        data = next_data
++        stage, data = _run_one(index, entry, data, context)
++        outputs.update(stage["outputs"])
++        stages.append(stage)
+ 
+     return {
+         "input": str(context.get("input", "")),
+diff --git a/platforms/crypto/tests/test_crypto_tools.py b/platforms/crypto/tests/test_crypto_tools.py
+index b327ae5..c343a3e 100644
+--- a/platforms/crypto/tests/test_crypto_tools.py
++++ b/platforms/crypto/tests/test_crypto_tools.py
+@@ -195,5 +195,103 @@ class PipelineTests(unittest.TestCase):
+             pipeline_core.run_pipeline([{"algorithm": "des_encrypt"}], "x")
+ 
+ 
++class PipelineStepTests(unittest.TestCase):
++    """One step at a time: what the builder's per-step Run buttons call."""
++
++    def test_one_step_returns_one_stage(self):
++        result = pipeline_core.run_step(
++            {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, "Hello Lab",
++            index=1, stage=1)
++        stage = result["stage"]
++        self.assertEqual(stage["stage"], 1)
++        self.assertEqual(stage["algorithm"], "des_encrypt")
++        self.assertEqual(stage["kind"], "encrypt")
++        self.assertEqual(stage["input"], "Hello Lab")
++        self.assertEqual(stage["output"], result["output"])
++        self.assertEqual(stage["outputs"]["ciphertext"], result["output"])
++        self.assertIn("ms", stage)
++
++    def test_stages_chain_without_re_running_the_prefix(self):
++        first = pipeline_core.run_step({"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}},
++                                        "Hello Lab", index=1, stage=1)
++        second = pipeline_core.run_step({"algorithm": "sha1"}, first["output"], index=2, stage=2)
++        third = pipeline_core.run_step({"algorithm": "des_decrypt", "params": {"key": "K1K1K1K1"}},
++                                       first["output"], index=3, stage=3)
++        self.assertEqual(second["stage"]["input"], first["output"])
++        self.assertEqual(second["stage"]["output"], hashlib.sha1(first["output"].encode("utf-8")).hexdigest())
++        self.assertEqual(third["output"], "Hello Lab")
++        self.assertEqual(third["stage"]["stage"], 3)
++
++    def test_the_page_decides_the_stage_number(self):
++        result = pipeline_core.run_step({"algorithm": "sha1"}, "x", index=4, stage=9)
++        self.assertEqual(result["stage"]["stage"], 9)
++
++    def test_a_step_needs_data(self):
++        with self.assertRaises(ValueError):
++            pipeline_core.run_step({"algorithm": "sha1"}, "")
++
++    def test_errors_name_the_step_position(self):
++        with self.assertRaises(ValueError) as caught:
++            pipeline_core.run_step({"algorithm": "des_decrypt", "params": {}}, "abc", index=3)
++        self.assertIn("Step 3", str(caught.exception))
++        self.assertIn("key", str(caught.exception))
++        with self.assertRaises(ValueError):
++            pipeline_core.run_step({"algorithm": "nope"}, "abc")
++        with self.assertRaises(ValueError):
++            pipeline_core.run_step(None, "abc")
++
++    def test_three_des_round_trip(self):
++        keys = {"key1": "K1K1K1K1", "key2": "K2K2K2K2"}
++        enc = pipeline_core.run_step({"algorithm": "3des_encrypt", "params": dict(keys)}, "Hello Lab")
++        dec = pipeline_core.run_step({"algorithm": "3des_decrypt", "params": dict(keys)}, enc["output"])
++        self.assertEqual(dec["output"], "Hello Lab")
++
++    def test_every_decrypt_and_decode_step_is_offered(self):
++        steps = {step["id"]: step for step in pipeline_core.describe_steps()}
++        for step_id in ("des_decrypt", "3des_decrypt", "sdes_decrypt", "aes_decrypt", "rsa_decrypt",
++                        "hex_decode", "base64_decode"):
++            self.assertIn(step_id, steps)
++            self.assertIn(steps[step_id]["kind"], ("decrypt", "decode"))
++        self.assertEqual(steps["rc4"]["kind"], "symmetric")
++        self.assertEqual(steps["xor"]["kind"], "symmetric")
++        self.assertEqual(steps["sha1"]["kind"], "hash")
++
++
++class PipelineStepRouteTests(unittest.TestCase):
++    """POST /api/pipeline/step, the endpoint the per-step Run buttons use."""
++
++    def setUp(self):
++        import app as app_module
++        self.client = app_module.app.test_client()
++
++    def test_single_step(self):
++        res = self.client.post("/api/pipeline/step", json={
++            "step": {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}},
++            "data": "Hello Lab", "index": 1, "stage": 1})
++        body = res.get_json()
++        self.assertTrue(body["success"])
++        self.assertEqual(body["result"]["stage"]["stage"], 1)
++        self.assertEqual(body["result"]["output"], body["result"]["stage"]["output"])
++
++    def test_flat_body_is_accepted(self):
++        res = self.client.post("/api/pipeline/step", json={"algorithm": "sha1", "data": "Hello Lab"})
++        body = res.get_json()
++        self.assertTrue(body["success"])
++        self.assertEqual(body["result"]["output"], hashlib.sha1(b"Hello Lab").hexdigest())
++
++    def test_errors_come_back_as_json(self):
++        res = self.client.post("/api/pipeline/step", json={"step": {"algorithm": "des_decrypt"}, "data": "abc"})
++        body = res.get_json()
++        self.assertFalse(body["success"])
++        self.assertIn("key", body["error"])
++
++    def test_the_run_route_still_works(self):
++        res = self.client.post("/api/pipeline/run", json={"input": "Hello Lab", "steps": [
++            {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]})
++        body = res.get_json()
++        self.assertTrue(body["success"])
++        self.assertEqual(len(body["result"]["stages"]), 2)
++
++
+ if __name__ == "__main__":
+     unittest.main()

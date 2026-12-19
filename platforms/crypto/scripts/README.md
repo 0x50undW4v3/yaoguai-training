@@ -22,7 +22,7 @@ consumed by a front-end web app.
 | Asymmetric | RSA (key generation, encryption, decryption) | Yes (detailed, worked example) | Yes - manual, `rsa_core.py`; `/api/encryption/rsa/generate-keys` returns p, q, n, phi(n), e and d |
 | Asymmetric | Diffie-Hellman key exchange | Yes (detailed, worked example) | Yes - manual, `dh_core.py`; `/api/keyexchange/dh/parameters`, `/public-key`, `/shared-secret` and a two-party `/exchange`. Demo-sized primes (8-64 bits) |
 | Asymmetric | Digital Signature Standard (DSS/DSA sign and verify) | Yes | Yes - manual, `dss_core.py`; `/api/signature/dss/parameters`, `/keygen`, `/sign`, `/verify`. Simplified parameters: 16-bit q over a 32-bit p |
-| Composition | Pipeline mode (chain several algorithms in one run) | Requested explicitly | Yes - `pipeline_core.py`; `GET /api/pipeline/algorithms` and `POST /api/pipeline/run`. Each step takes the standard payload (data + key/context metadata) and returns the next one; every stage is logged |
+| Composition | Pipeline mode: build it a step at a time (chain several algorithms) | Requested explicitly | Yes - `pipeline_core.py`; `GET /api/pipeline/algorithms`, `POST /api/pipeline/run` and `POST /api/pipeline/step`. Each step takes the standard payload (data + key/context metadata) and returns the next one; every step has its own Run button and every stage is logged as it runs |
 | Hashing | Hash function concept, use cases | Yes | N/A (concept) |
 | Hashing | MD5 (full algorithm: padding, buffers, 4 rounds of 16 steps) | Yes (detailed) | Yes - manual, `md5_core.py` |
 | Hashing | SHA-1 | Requested explicitly (slides mention it by name only) | Yes - manual, `sha1_core.py` |
@@ -200,12 +200,19 @@ convenience, not a secure key-derivation function.
 
 | Method | Endpoint | Body |
 |---|---|---|
-| GET | `/api/pipeline/algorithms` | every step id, name and its parameters |
+| GET | `/api/pipeline/algorithms` | every step id, name, kind and its parameters |
 | POST | `/api/pipeline/run` | `{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}` |
+| POST | `/api/pipeline/step` | `{"data": "Hello Lab", "step": {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, "index": 1, "stage": 1}` |
 
 The pipeline returns `output` (the last step's data), `outputs` (the named
 values, e.g. `{"ciphertext": ..., "digest": ...}`) and `stages` (input,
 output and metadata for every step).
+
+`/api/pipeline/step` runs exactly one step and returns one `stage`, which is
+what the builder's per-step **Run step** buttons use: `data` is the output of
+the step above (or the plaintext input for the first step), `index` is the
+step's position in the builder (used in error messages) and `stage` is the
+number the page gives that stage in its log. Neither number is required.
 
 ### Cracking
 
@@ -237,6 +244,10 @@ curl -X POST http://localhost:5000/api/encryption/sdes \
 curl -X POST http://localhost:5000/api/pipeline/run \
   -H "Content-Type: application/json" \
   -d '{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}'
+
+curl -X POST http://localhost:5000/api/pipeline/step \
+  -H "Content-Type: application/json" \
+  -d '{"data": "Hello Lab", "step": {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, "index": 1, "stage": 1}'
 
 curl -X POST http://localhost:5000/api/crack/john \
   -H "Content-Type: application/json" \

@@ -195,5 +195,103 @@ class PipelineTests(unittest.TestCase):
             pipeline_core.run_pipeline([{"algorithm": "des_encrypt"}], "x")
 
 
+class PipelineStepTests(unittest.TestCase):
+    """One step at a time: what the builder's per-step Run buttons call."""
+
+    def test_one_step_returns_one_stage(self):
+        result = pipeline_core.run_step(
+            {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, "Hello Lab",
+            index=1, stage=1)
+        stage = result["stage"]
+        self.assertEqual(stage["stage"], 1)
+        self.assertEqual(stage["algorithm"], "des_encrypt")
+        self.assertEqual(stage["kind"], "encrypt")
+        self.assertEqual(stage["input"], "Hello Lab")
+        self.assertEqual(stage["output"], result["output"])
+        self.assertEqual(stage["outputs"]["ciphertext"], result["output"])
+        self.assertIn("ms", stage)
+
+    def test_stages_chain_without_re_running_the_prefix(self):
+        first = pipeline_core.run_step({"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}},
+                                        "Hello Lab", index=1, stage=1)
+        second = pipeline_core.run_step({"algorithm": "sha1"}, first["output"], index=2, stage=2)
+        third = pipeline_core.run_step({"algorithm": "des_decrypt", "params": {"key": "K1K1K1K1"}},
+                                       first["output"], index=3, stage=3)
+        self.assertEqual(second["stage"]["input"], first["output"])
+        self.assertEqual(second["stage"]["output"], hashlib.sha1(first["output"].encode("utf-8")).hexdigest())
+        self.assertEqual(third["output"], "Hello Lab")
+        self.assertEqual(third["stage"]["stage"], 3)
+
+    def test_the_page_decides_the_stage_number(self):
+        result = pipeline_core.run_step({"algorithm": "sha1"}, "x", index=4, stage=9)
+        self.assertEqual(result["stage"]["stage"], 9)
+
+    def test_a_step_needs_data(self):
+        with self.assertRaises(ValueError):
+            pipeline_core.run_step({"algorithm": "sha1"}, "")
+
+    def test_errors_name_the_step_position(self):
+        with self.assertRaises(ValueError) as caught:
+            pipeline_core.run_step({"algorithm": "des_decrypt", "params": {}}, "abc", index=3)
+        self.assertIn("Step 3", str(caught.exception))
+        self.assertIn("key", str(caught.exception))
+        with self.assertRaises(ValueError):
+            pipeline_core.run_step({"algorithm": "nope"}, "abc")
+        with self.assertRaises(ValueError):
+            pipeline_core.run_step(None, "abc")
+
+    def test_three_des_round_trip(self):
+        keys = {"key1": "K1K1K1K1", "key2": "K2K2K2K2"}
+        enc = pipeline_core.run_step({"algorithm": "3des_encrypt", "params": dict(keys)}, "Hello Lab")
+        dec = pipeline_core.run_step({"algorithm": "3des_decrypt", "params": dict(keys)}, enc["output"])
+        self.assertEqual(dec["output"], "Hello Lab")
+
+    def test_every_decrypt_and_decode_step_is_offered(self):
+        steps = {step["id"]: step for step in pipeline_core.describe_steps()}
+        for step_id in ("des_decrypt", "3des_decrypt", "sdes_decrypt", "aes_decrypt", "rsa_decrypt",
+                        "hex_decode", "base64_decode"):
+            self.assertIn(step_id, steps)
+            self.assertIn(steps[step_id]["kind"], ("decrypt", "decode"))
+        self.assertEqual(steps["rc4"]["kind"], "symmetric")
+        self.assertEqual(steps["xor"]["kind"], "symmetric")
+        self.assertEqual(steps["sha1"]["kind"], "hash")
+
+
+class PipelineStepRouteTests(unittest.TestCase):
+    """POST /api/pipeline/step, the endpoint the per-step Run buttons use."""
+
+    def setUp(self):
+        import app as app_module
+        self.client = app_module.app.test_client()
+
+    def test_single_step(self):
+        res = self.client.post("/api/pipeline/step", json={
+            "step": {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}},
+            "data": "Hello Lab", "index": 1, "stage": 1})
+        body = res.get_json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["result"]["stage"]["stage"], 1)
+        self.assertEqual(body["result"]["output"], body["result"]["stage"]["output"])
+
+    def test_flat_body_is_accepted(self):
+        res = self.client.post("/api/pipeline/step", json={"algorithm": "sha1", "data": "Hello Lab"})
+        body = res.get_json()
+        self.assertTrue(body["success"])
+        self.assertEqual(body["result"]["output"], hashlib.sha1(b"Hello Lab").hexdigest())
+
+    def test_errors_come_back_as_json(self):
+        res = self.client.post("/api/pipeline/step", json={"step": {"algorithm": "des_decrypt"}, "data": "abc"})
+        body = res.get_json()
+        self.assertFalse(body["success"])
+        self.assertIn("key", body["error"])
+
+    def test_the_run_route_still_works(self):
+        res = self.client.post("/api/pipeline/run", json={"input": "Hello Lab", "steps": [
+            {"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]})
+        body = res.get_json()
+        self.assertTrue(body["success"])
+        self.assertEqual(len(body["result"]["stages"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
