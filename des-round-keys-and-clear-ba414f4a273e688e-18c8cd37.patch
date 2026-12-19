@@ -1,0 +1,196 @@
+diff --git a/platforms/crypto/public/assets/user-manual.md b/platforms/crypto/public/assets/user-manual.md
+index 25493d1..1743418 100644
+--- a/platforms/crypto/public/assets/user-manual.md
++++ b/platforms/crypto/public/assets/user-manual.md
+@@ -25,6 +25,7 @@ Navigate to **Tools** in the top navigation bar (`tools.html`) to access the int
+ - **Mode Switch**: Toggle between operations (e.g., Encode / Decode, Encrypt / Decrypt, Hash / Verify).
+ - **Output → Input**: Instantly copies the current result into the input box to chain operations together.
+ - **Raw response**: every run opens a collapsible block under the output showing the exact JSON the API returned, with a **Copy** button. Nothing the backend computes is hidden: if a value is not in the readable output, it is in there.
++- **Clear**: empties the tool so the next run starts fresh: the input box, every key and text field back to its placeholder, the output, the working under the form, the raw-response block (collapsed and emptied) and the status line. It keeps your settings: the Encrypt/Decrypt switch, the RSA Text/Number switch, the dropdowns and a remembered Hashes.com API key. On **Pipeline** it clears the input, the output, the stage log and the steps.
+ - **API Status**: The top bar chip monitors real-time connectivity to the local Flask backend.
+ 
+ ---
+@@ -74,6 +75,7 @@ Under **Crack a hash**, three dedicated modes assist with CTF challenges and aud
+ 
+ - **S-DES**: simplified DES, one 8-bit block at a time with a 10-bit key. **Generate key** makes a random key (or explains the key you typed), **Encrypt** and **Decrypt** accept either a single block such as `01110010` or any text, which is processed block by block. The working (K1, K2 and every block) is printed under the form.
+ - **DES round keys**: the DES key schedule step by step: PC-1, the 28-bit halves C0 and D0, all 16 left shifts and the 16 round keys produced by PC-2.
++- **DES**: encrypt and decrypt with one 8-byte key, and every run also prints the key schedule for the key you used: C0/D0, each round's left shift and the 16 round keys K1..K16, under the ciphertext in the output box and step by step in the panel under the form. **Output → Input** still copies only the ciphertext, so decrypting a result is one click.
+ - **Diffie-Hellman**: **Parameters** picks a demo prime p and a generator g, **Public key** turns a private key into a public key, **Shared secret** computes the shared number from the other side's public key, and **Two-party demo** runs a whole exchange for both sides.
+ - **DSS signatures**: **Parameters** picks p, q and g, **Key pair** creates the private key x and public key y, **Sign** signs the message in the input box, and **Verify** checks a signature against y.
+ - **RSA**: a public-key demo with two input modes. **Text** reads the message's bytes as one integer, so keep the message short (this is the original behaviour). **Number** reads the input as a plain whole number m: encryption returns m^e mod n and decryption returns c^d mod n as a number, which is how the course slides teach it (n = 3127, e = 3, m = 3 -> 27, and 27^d with d = 2011 gives 3 back). Number mode rejects non-integers and an m that is not smaller than n, with a message naming the values. **Generate keys** inside the tool fills n, e and d and prints p, q, n, phi(n), e and d in the detail panel.
+diff --git a/platforms/crypto/public/js/tools.js b/platforms/crypto/public/js/tools.js
+index a0bd159..6141708 100644
+--- a/platforms/crypto/public/js/tools.js
++++ b/platforms/crypto/public/js/tools.js
+@@ -36,10 +36,10 @@ const TOOLS = [
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/rc4", run: (i, p) => T.encryption.rc4(i, p.key) },
+       { name: "Decrypt", endpoint: "/api/decryption/rc4", run: (i, p) => T.decryption.rc4(i.trim(), p.key) } ] },
+-  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
++  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Every run also prints the 16 round keys this key produces. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+     modes: [
+-      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => T.encryption.des(i, p.key) },
+-      { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => T.decryption.des(i.trim(), p.key) } ] },
++      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => withDesSchedule("Encrypt", p.key, () => T.encryption.des(i, p.key)) },
++      { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => withDesSchedule("Decrypt", p.key, () => T.decryption.des(i.trim(), p.key)) } ] },
+   { id: "des-keys", name: "DES round keys", desc: "The DES key schedule step by step: one 8-byte key, PC-1, the two 28-bit halves, all 16 left shifts and PC-2.",
+     params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678" } ],
+     modes: [
+@@ -173,7 +173,7 @@ const $ = (id) => document.getElementById(id);
+ const els = { list: $("tools-list"), title: $("tool-title"), desc: $("tool-desc"), modes: $("mode-switch"),
+   input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn"),
+   raw: $("raw-response"), rawEndpoint: $("raw-endpoint"), rawJson: $("raw-json") };
+-const state = { tool: null, mode: 0, values: {}, rsaMode: "text" };
++const state = { tool: null, mode: 0, values: {}, rsaMode: "text", chainable: null };
+ const byId = (id) => TOOLS.find(t => t.id === id);
+ 
+ function setMsg(text, kind){ els.msg.textContent = text || ""; els.msg.className = "tool-msg" + (kind ? " " + kind : ""); }
+@@ -205,6 +205,40 @@ function resetRaw(){
+   hideRaw();
+ }
+ 
++/* ---------- Clear: empty the whole tool, keep its settings ---------- */
++/* Clear used to empty only the input and output boxes, so the key field, the
++   detail panel and the raw-response block kept the previous run on screen and
++   the tool only looked empty after a reload. It now empties every field back to
++   its placeholder and every pane, and leaves the things that are settings
++   rather than results: the Encrypt/Decrypt mode, the RSA Text/Number switch,
++   the dropdowns, and a remembered API key. */
++function clearTool(){
++  if (!state.tool) return;
++  els.input.value = "";
++  els.output.value = "";
++  state.chainable = null;
++  showDetail("");
++  resetRaw();   // forgets the stored JSON, empties the block, collapses and hides it
++  setMsg("");
++
++  if (state.tool.custom === "pipeline"){
++    // An empty pipeline is an empty tool: no steps, no stage log, no picker choice.
++    state.pipe = []; state.pipeLog = []; state.pipePick = "";
++    renderPipelineUI();
++    return;
++  }
++  if (state.tool.custom === "rsa-keygen"){
++    RSA_KEYGEN_FIELDS.forEach(([id]) => { const field = $("rsa-keygen-" + id); if (field) field.value = ""; });
++    return;
++  }
++  currentParams().forEach(p => {
++    if (p.persist || p.type === "select") return;   // settings, not results
++    state.values[p.id] = p.value || "";
++    const field = $("p-" + p.id);
++    if (field) field.value = p.value || "";
++  });
++}
++
+ function buildList(){
+   els.list.innerHTML = "";
+   TOOLS.forEach(t => {
+@@ -1171,7 +1205,7 @@ function renderMeta(){
+ 
+ function selectTool(id){
+   const t = byId(id) || byId("hex");
+-  state.tool = t; state.mode = 0; state.values = {}; state.rsaMode = "text";
++  state.tool = t; state.mode = 0; state.values = {}; state.rsaMode = "text"; state.chainable = null;
+   resetRaw();
+   els.title.textContent = t.name; els.desc.textContent = t.desc;
+   els.list.querySelectorAll("a").forEach(a => a.classList.toggle("current", a.dataset.id === t.id));
+@@ -1231,13 +1265,17 @@ async function run(){
+     if (res && typeof res === "object" && !Array.isArray(res) && res.output !== undefined){
+       els.output.value = asText(res.output);
+       showDetail(res.detail || "");
++      // A mode may say which part of its output can be chained (the DES tool
++      // adds round keys under the ciphertext).
++      state.chainable = res.chain != null ? String(res.chain) : null;
+     } else {
+       els.output.value = asText(res);
+       showDetail("");
++      state.chainable = null;
+     }
+     setMsg("Done.", "ok");
+   } catch (err){
+-    els.output.value = ""; showDetail(""); setMsg(err.message || "Request failed.", "bad");
++    els.output.value = ""; showDetail(""); state.chainable = null; setMsg(err.message || "Request failed.", "bad");
+   }
+   renderRaw();
+   els.run.disabled = false;
+@@ -1316,6 +1354,25 @@ function fmtDesSchedule(r){
+   return { output: r.subkeys.map((key, i) => `K${i + 1}: ${key}`).join("\n"), detail: rows.join("\n") };
+ }
+ 
++/* The DES tool shows the key schedule of the key it just used, so the 16 round
++   keys on screen are the ones that built this ciphertext. The schedule comes
++   from the same endpoint the standalone "DES round keys" tool calls and is
++   printed by the same formatter, so the two tools can never disagree. The
++   key-schedule call runs first, which leaves the DES response as the raw
++   response block under the output. */
++async function withDesSchedule(label, key, runCipher){
++  const schedule = await T.encryption.desKeySchedule(key);
++  const result = await runCipher();
++  const fmt = fmtDesSchedule(schedule);
++  return {
++    output: `${result}\n\n${fmt.output}`,
++    detail: [`DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail].join("\n"),
++    // Only the ciphertext/plaintext is chainable: "Output -> Input" must not
++    // paste the round keys into the input box.
++    chain: result,
++  };
++}
++
+ /* ---------- Diffie-Hellman ---------- */
+ function fmtDhParameters(r){
+   return { output: `p = ${r.p}\ng = ${r.g}`,
+@@ -1880,8 +1937,14 @@ selectTool(location.hash.slice(1));
+ window.addEventListener("hashchange", () => selectTool(location.hash.slice(1)));
+ els.run.addEventListener("click", run);
+ els.input.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run(); });
+-$("use-btn").addEventListener("click", () => { if (els.output.value){ els.input.value = els.output.value; els.output.value = ""; setMsg("Output moved to input."); } });
+-$("clear-btn").addEventListener("click", () => { els.input.value = ""; els.output.value = ""; setMsg(""); });
++$("use-btn").addEventListener("click", () => {
++  // The DES tool's output carries its round keys under the ciphertext; only the
++  // ciphertext itself belongs in the input box.
++  const value = state.chainable != null ? state.chainable : els.output.value;
++  if (!value) return;
++  els.input.value = value; els.output.value = ""; state.chainable = null; setMsg("Output moved to input.");
++});
++$("clear-btn").addEventListener("click", clearTool);
+ $("raw-copy").addEventListener("click", async () => {
+   const text = els.rawJson ? els.rawJson.textContent : "";
+   if (!text) return;
+diff --git a/platforms/crypto/tests/test_crypto_tools.py b/platforms/crypto/tests/test_crypto_tools.py
+index 371dcb5..ccc4dac 100644
+--- a/platforms/crypto/tests/test_crypto_tools.py
++++ b/platforms/crypto/tests/test_crypto_tools.py
+@@ -122,6 +122,32 @@ class DesKeyScheduleTests(unittest.TestCase):
+                          [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1])
+ 
+ 
++class DesToolRouteTests(unittest.TestCase):
++    """The DES tool prints the key schedule of the key it just used, so the route
++    that shows it has to normalize the key exactly the way encryption does."""
++
++    def setUp(self):
++        import app as app_module
++        self.client = app_module.app.test_client()
++
++    def test_the_shown_schedule_is_the_one_encryption_uses(self):
++        for typed in ("abc", "12345678", "a key much longer than eight bytes"):
++            body = self.client.post("/api/encryption/des/key-schedule", json={"key": typed}).get_json()
++            self.assertTrue(body["success"], body)
++            key8 = encryption._normalize_key(typed, 8)
++            self.assertEqual(body["result"]["key_hex"], key8.hex())
++            self.assertEqual(len(body["result"]["subkeys"]), 16)
++            self.assertEqual(body["result"]["subkeys"],
++                             des_core.generate_subkeys(des_core._bytes_to_bits(key8)))
++
++    def test_des_still_encrypts_and_decrypts(self):
++        enc = self.client.post("/api/encryption/des", json={"data": "Hello Lab", "key": "12345678"}).get_json()
++        self.assertTrue(enc["success"], enc)
++        dec = self.client.post("/api/decryption/des", json={"data": enc["result"], "key": "12345678"}).get_json()
++        self.assertTrue(dec["success"], dec)
++        self.assertEqual(dec["result"], "Hello Lab")
++
++
+ class DiffieHellmanTests(unittest.TestCase):
+     def test_both_sides_agree(self):
+         result = dh_core.exchange(16)

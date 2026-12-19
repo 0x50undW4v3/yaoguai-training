@@ -405,6 +405,7 @@ details.solution[open] summary{ border-bottom:1px solid var(--line); }
 .tool-endpoint{ margin-left:auto; font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
 .out-head{ display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
 .out-head .tool-label{ margin:0; }
+.out-actions{ display:flex; align-items:center; gap:8px; }
 #output{ min-height:150px; }
 .tool-msg{ min-height:22px; margin-top:10px; font-size:13.5px; color:var(--paper-dim); }
 .tool-msg.ok{ color:#9ab8a0; } .tool-msg.bad{ color:#c9a0a2; }

@@ -36,10 +36,10 @@ const TOOLS = [
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/rc4", run: (i, p) => T.encryption.rc4(i, p.key) },
       { name: "Decrypt", endpoint: "/api/decryption/rc4", run: (i, p) => T.decryption.rc4(i.trim(), p.key) } ] },
-  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Every run also prints the 16 round keys this key produces. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
     modes: [
-      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => T.encryption.des(i, p.key) },
-      { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => T.decryption.des(i.trim(), p.key) } ] },
+      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => withDesSchedule("Encrypt", p.key, () => T.encryption.des(i, p.key)) },
+      { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => withDesSchedule("Decrypt", p.key, () => T.decryption.des(i.trim(), p.key)) } ] },
   { id: "des-keys", name: "DES round keys", desc: "The DES key schedule step by step: one 8-byte key, PC-1, the two 28-bit halves, all 16 left shifts and PC-2.",
     params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678" } ],
     modes: [
@@ -173,8 +173,59 @@ const $ = (id) => document.getElementById(id);
 const els = { list: $("tools-list"), title: $("tool-title"), desc: $("tool-desc"), modes: $("mode-switch"),
   input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn"),
   raw: $("raw-response"), rawEndpoint: $("raw-endpoint"), rawJson: $("raw-json") };
-const state = { tool: null, mode: 0, values: {}, rsaMode: "text" };
+const state = { tool: null, mode: 0, values: {}, rsaMode: "text", chainable: null };
 const byId = (id) => TOOLS.find(t => t.id === id);
+
+/* ---------- Download: save what the output box holds as a .txt file ---------- */
+/* One name per tool and mode, so a saved result says what it is. The keys are
+   the tool id and the mode name in slug form; "*" covers a tool whose name does
+   not depend on the mode. Anything not listed falls back to "<tool>-<mode>". */
+const DOWNLOAD_NAMES = {
+  hex:        { encode: "hex-encoded", decode: "hex-decoded" },
+  base64:     { encode: "base64-encoded", decode: "base64-decoded" },
+  ascii:      { encode: "ascii-codes", decode: "ascii-text" },
+  url:        { encode: "url-encoded", decode: "url-decoded" },
+  xor:        { encrypt: "xor-ciphertext", decrypt: "xor-plaintext" },
+  rc4:        { encrypt: "rc4-ciphertext", decrypt: "rc4-plaintext" },
+  des:        { encrypt: "des-ciphertext", decrypt: "des-plaintext" },
+  "des-keys": { "key-schedule": "des-round-keys" },
+  "3des":     { encrypt: "3des-ciphertext", decrypt: "3des-plaintext" },
+  aes:        { encrypt: "aes-ciphertext", decrypt: "aes-plaintext" },
+  sdes:       { encrypt: "sdes-ciphertext", decrypt: "sdes-plaintext", "generate-key": "sdes-key" },
+  rsa:        { encrypt: "rsa-ciphertext", decrypt: "rsa-plaintext" },
+  "rsa-keygen": { "*": "rsa-keypair" },
+  dh:         { parameters: "dh-parameters", "public-key": "dh-public-key",
+                "shared-secret": "dh-shared-secret", "two-party-demo": "dh-exchange" },
+  dss:        { parameters: "dss-parameters", "key-pair": "dss-keypair",
+                sign: "dss-signature", verify: "dss-verification" },
+  md5:        { hash: "md5-digest" },
+  sha1:       { hash: "sha1-digest" },
+  sha256:     { hash: "sha256-digest" },
+  bcrypt:     { hash: "bcrypt-hash", verify: "bcrypt-check" },
+  crack:      { "crack-sample-wordlist": "crack-result", "crack-hashes-com": "crack-result",
+                "identify-algorithm": "hash-identification" },
+  pipeline:   { "*": "pipeline-log" },
+};
+
+const slug = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+function downloadFileName(){
+  const tool = state.tool;
+  if (!tool) return "yaoguai-output.txt";
+  const mode = (tool.modes && tool.modes.length) ? tool.modes[state.mode] : null;
+  const names = DOWNLOAD_NAMES[tool.id] || {};
+  const modeKey = slug(mode && mode.name);
+  const base = names[modeKey] || names["*"] || (modeKey ? tool.id + "-" + modeKey : tool.id + "-output");
+  return base + ".txt";
+}
+
+function saveBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = filename;
+  document.body.appendChild(link); link.click(); document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function setMsg(text, kind){ els.msg.textContent = text || ""; els.msg.className = "tool-msg" + (kind ? " " + kind : ""); }
 
@@ -203,6 +254,40 @@ function renderRaw(){
 function resetRaw(){
   if (T.raw && T.raw.clear) T.raw.clear();
   hideRaw();
+}
+
+/* ---------- Clear: empty the whole tool, keep its settings ---------- */
+/* Clear used to empty only the input and output boxes, so the key field, the
+   detail panel and the raw-response block kept the previous run on screen and
+   the tool only looked empty after a reload. It now empties every field back to
+   its placeholder and every pane, and leaves the things that are settings
+   rather than results: the Encrypt/Decrypt mode, the RSA Text/Number switch,
+   the dropdowns, and a remembered API key. */
+function clearTool(){
+  if (!state.tool) return;
+  els.input.value = "";
+  els.output.value = "";
+  state.chainable = null;
+  showDetail("");
+  resetRaw();   // forgets the stored JSON, empties the block, collapses and hides it
+  setMsg("");
+
+  if (state.tool.custom === "pipeline"){
+    // An empty pipeline is an empty tool: no steps, no stage log, no picker choice.
+    state.pipe = []; state.pipeLog = []; state.pipePick = "";
+    renderPipelineUI();
+    return;
+  }
+  if (state.tool.custom === "rsa-keygen"){
+    RSA_KEYGEN_FIELDS.forEach(([id]) => { const field = $("rsa-keygen-" + id); if (field) field.value = ""; });
+    return;
+  }
+  currentParams().forEach(p => {
+    if (p.persist || p.type === "select") return;   // settings, not results
+    state.values[p.id] = p.value || "";
+    const field = $("p-" + p.id);
+    if (field) field.value = p.value || "";
+  });
 }
 
 function buildList(){
@@ -622,12 +707,24 @@ function renderFileEncryptUI() {
             Save this key! You will need it along with your private exponent <code>d</code> and modulus <code>n</code> to decrypt the file.
           </div>
           <textarea id="file-hybrid-key-out" readonly rows="2" style="font-family:monospace;font-size:13px"></textarea>
-          <div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button type="button" class="btn btn-ghost btn-sm" id="copy-session-key-btn">Copy key</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="download-session-key-btn">Download key</button>
           </div>
         `;
         const keyArea = resultCard.querySelector("#file-hybrid-key-out");
         keyArea.value = res.encrypted_key;
+        resultCard.querySelector("#download-session-key-btn").addEventListener("click", async () => {
+          try {
+            const file = await T.download.text(res.encrypted_key, "rsa-session-key.txt");
+            saveBlob(file.blob, file.filename || "rsa-session-key.txt");
+            statusSpan.textContent = `✓ Encrypted session key saved as ${file.filename || "rsa-session-key.txt"}.`;
+            statusSpan.className = "tool-msg ok";
+          } catch (err) {
+            statusSpan.textContent = err.message || "Could not prepare the download.";
+            statusSpan.className = "tool-msg bad";
+          }
+        });
         resultCard.querySelector("#copy-session-key-btn").addEventListener("click", async () => {
           try {
             await navigator.clipboard.writeText(res.encrypted_key);
@@ -1171,7 +1268,7 @@ function renderMeta(){
 
 function selectTool(id){
   const t = byId(id) || byId("hex");
-  state.tool = t; state.mode = 0; state.values = {}; state.rsaMode = "text";
+  state.tool = t; state.mode = 0; state.values = {}; state.rsaMode = "text"; state.chainable = null;
   resetRaw();
   els.title.textContent = t.name; els.desc.textContent = t.desc;
   els.list.querySelectorAll("a").forEach(a => a.classList.toggle("current", a.dataset.id === t.id));
@@ -1231,13 +1328,17 @@ async function run(){
     if (res && typeof res === "object" && !Array.isArray(res) && res.output !== undefined){
       els.output.value = asText(res.output);
       showDetail(res.detail || "");
+      // A mode may say which part of its output can be chained (the DES tool
+      // adds round keys under the ciphertext).
+      state.chainable = res.chain != null ? String(res.chain) : null;
     } else {
       els.output.value = asText(res);
       showDetail("");
+      state.chainable = null;
     }
     setMsg("Done.", "ok");
   } catch (err){
-    els.output.value = ""; showDetail(""); setMsg(err.message || "Request failed.", "bad");
+    els.output.value = ""; showDetail(""); state.chainable = null; setMsg(err.message || "Request failed.", "bad");
   }
   renderRaw();
   els.run.disabled = false;
@@ -1314,6 +1415,25 @@ function fmtDesSchedule(r){
   });
   rows.push("", "The 16 round keys are listed in the output box, one per line.");
   return { output: r.subkeys.map((key, i) => `K${i + 1}: ${key}`).join("\n"), detail: rows.join("\n") };
+}
+
+/* The DES tool shows the key schedule of the key it just used, so the 16 round
+   keys on screen are the ones that built this ciphertext. The schedule comes
+   from the same endpoint the standalone "DES round keys" tool calls and is
+   printed by the same formatter, so the two tools can never disagree. The
+   key-schedule call runs first, which leaves the DES response as the raw
+   response block under the output. */
+async function withDesSchedule(label, key, runCipher){
+  const schedule = await T.encryption.desKeySchedule(key);
+  const result = await runCipher();
+  const fmt = fmtDesSchedule(schedule);
+  return {
+    output: `${result}\n\n${fmt.output}`,
+    detail: [`DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail].join("\n"),
+    // Only the ciphertext/plaintext is chainable: "Output -> Input" must not
+    // paste the round keys into the input box.
+    chain: result,
+  };
 }
 
 /* ---------- Diffie-Hellman ---------- */
@@ -1612,30 +1732,41 @@ function pipeClip(value, limit){
 }
 
 /* ---------- the stage log: one block per executed stage, in the order they ran ---------- */
-function pipeStageLines(entry){
+/* `full` keeps every value whole for the downloaded file; on screen each value
+   is clipped so one long ciphertext cannot bury the rest of the log. */
+function pipeStageLines(entry, full){
+  const show = (value, limit) => full ? String(value == null ? "" : value) : pipeClip(value, limit);
   const rows = ["stage " + entry.stage + "  " + entry.name + "   [step " + (entry.step || entry.stage) + "]"];
   const params = Object.keys(entry.params || {}).filter(k => String(entry.params[k] || "").trim() !== "");
-  rows.push("  params  : " + (params.length ? params.map(k => k + "=" + pipeClip(entry.params[k], 80)).join("   ") : "-"));
-  rows.push("  input   : " + pipeClip(entry.input));
-  rows.push("  output  : " + pipeClip(entry.output));
+  rows.push("  params  : " + (params.length ? params.map(k => k + "=" + show(entry.params[k], 80)).join("   ") : "-"));
+  rows.push("  input   : " + show(entry.input, 300));
+  rows.push("  output  : " + show(entry.output, 300));
   const named = Object.keys(entry.outputs || {});
-  if (named.length) rows.push("  outputs : " + named.map(k => k + " = " + pipeClip(entry.outputs[k], 120)).join("   "));
+  if (named.length) rows.push("  outputs : " + named.map(k => k + " = " + show(entry.outputs[k], 120)).join("   "));
   const meta = Object.keys(entry.metadata || {});
-  if (meta.length) rows.push("  metadata: " + meta.map(k => k + "=" + pipeClip(entry.metadata[k], 60)).join("   "));
+  if (meta.length) rows.push("  metadata: " + meta.map(k => k + "=" + show(entry.metadata[k], 60)).join("   "));
   rows.push("  ms      : " + entry.ms);
   return rows;
 }
 
-function renderPipeLog(){
+/* The whole log as one block of text: shown under the form, and saved by the
+   Download button so a pipeline exports every stage, not only the last one. */
+function pipeLogText(full){
   const log = state.pipeLog || [];
-  if (!log.length){ showDetail(""); return; }
+  if (!log.length) return "";
   const rows = ["stage log - " + log.length + " stage" + (log.length === 1 ? "" : "s") + ", newest last", ""];
-  log.forEach(entry => { rows.push(...pipeStageLines(entry)); rows.push(""); });
+  log.forEach(entry => { rows.push(...pipeStageLines(entry, full)); rows.push(""); });
   const named = {};
   log.forEach(entry => Object.assign(named, entry.outputs || {}));
   const keys = Object.keys(named);
   if (keys.length) rows.push("named results: {" + keys.map(k => k + ": " + JSON.stringify(named[k])).join(", ") + "}");
-  showDetail(rows.join("\n"));
+  return rows.join("\n");
+}
+
+function renderPipeLog(){
+  const text = pipeLogText(false);
+  if (!text){ showDetail(""); return; }
+  showDetail(text);
   // keep the newest stage in view as the log grows
   const box = $("tool-detail");
   if (box) box.scrollTop = box.scrollHeight;
@@ -1880,8 +2011,14 @@ selectTool(location.hash.slice(1));
 window.addEventListener("hashchange", () => selectTool(location.hash.slice(1)));
 els.run.addEventListener("click", run);
 els.input.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run(); });
-$("use-btn").addEventListener("click", () => { if (els.output.value){ els.input.value = els.output.value; els.output.value = ""; setMsg("Output moved to input."); } });
-$("clear-btn").addEventListener("click", () => { els.input.value = ""; els.output.value = ""; setMsg(""); });
+$("use-btn").addEventListener("click", () => {
+  // The DES tool's output carries its round keys under the ciphertext; only the
+  // ciphertext itself belongs in the input box.
+  const value = state.chainable != null ? state.chainable : els.output.value;
+  if (!value) return;
+  els.input.value = value; els.output.value = ""; state.chainable = null; setMsg("Output moved to input.");
+});
+$("clear-btn").addEventListener("click", clearTool);
 $("raw-copy").addEventListener("click", async () => {
   const text = els.rawJson ? els.rawJson.textContent : "";
   if (!text) return;
@@ -1902,6 +2039,43 @@ $("copy-btn").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(els.output.value); setMsg("Copied.", "ok"); }
   catch (e){ els.output.select(); document.execCommand("copy"); setMsg("Copied.", "ok"); }
 });
+
+/* The Download button: exactly what the output box holds, saved through the
+   API as a .txt file. The pipeline is the one exception: its result is the
+   whole stage log, so that is what gets exported, not just the last output. */
+function downloadPayload(){
+  const tool = state.tool;
+  if (!tool) return null;
+  if (tool.custom === "pipeline"){
+    const stages = (state.pipeLog || []).length;
+    const text = stages ? pipeLogText(true) : els.output.value;
+    if (!text || !text.trim()) return null;
+    return { text, filename: (stages ? "pipeline-log" : "pipeline-output") + ".txt" };
+  }
+  const text = els.output.value;
+  if (!text || !text.trim()) return null;
+  return { text, filename: downloadFileName() };
+}
+
+async function downloadOutput(){
+  const payload = downloadPayload();
+  if (!payload){
+    setMsg("Nothing to download yet: run the tool first.", "bad");
+    return;
+  }
+  const btn = $("download-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const file = await T.download.text(payload.text, payload.filename);
+    saveBlob(file.blob, file.filename || payload.filename);
+    setMsg("Saved " + (file.filename || payload.filename) + ".", "ok");
+  } catch (err){
+    setMsg(err.message || "Could not prepare the download.", "bad");
+  }
+  if (btn) btn.disabled = false;
+}
+
+$("download-btn").addEventListener("click", downloadOutput);
 checkApi();
 
 document.querySelectorAll(".continue-link[data-copy]").forEach(a => {

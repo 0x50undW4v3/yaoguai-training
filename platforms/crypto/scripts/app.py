@@ -199,6 +199,33 @@ def server_error(e):
     return err("Internal server error.", 500)
 
 
+# ---------------------------------------------------------------- DOWNLOAD
+@app.route("/api/download", methods=["POST"])
+def download_route():
+    """Hand back the text a tool produced as a .txt file download.
+
+    The page sends exactly what its output box holds, so the saved file is
+    the same text that was on screen. Only the file name is tidied: it goes
+    through secure_filename and always ends in .txt.
+    """
+    data = get_json()
+    if not isinstance(data, dict):
+        return err("Send a JSON object with the text to download.")
+    text = data.get("text")
+    if text is None:
+        return err("There is nothing to download yet: send the text to save.")
+    if isinstance(text, bool) or not isinstance(text, (str, int, float)):
+        return err("The text to download must be a string.")
+    text = str(text)
+    if not text.strip():
+        return err("There is nothing to download yet: the text is empty.")
+    name = secure_filename(str(data.get("filename") or "").strip()) or "yaoguai-output"
+    if not name.lower().endswith(".txt"):
+        name += ".txt"
+    return send_file(io.BytesIO(text.encode("utf-8")), as_attachment=True,
+                     download_name=name, mimetype="text/plain")
+
+
 # ---------------------------------------------------------------- ENCODING
 @app.route("/api/encoding/hex/encode", methods=["POST"])
 def hex_encode_route():

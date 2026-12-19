@@ -122,6 +122,32 @@ class DesKeyScheduleTests(unittest.TestCase):
                          [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1])
 
 
+class DesToolRouteTests(unittest.TestCase):
+    """The DES tool prints the key schedule of the key it just used, so the route
+    that shows it has to normalize the key exactly the way encryption does."""
+
+    def setUp(self):
+        import app as app_module
+        self.client = app_module.app.test_client()
+
+    def test_the_shown_schedule_is_the_one_encryption_uses(self):
+        for typed in ("abc", "12345678", "a key much longer than eight bytes"):
+            body = self.client.post("/api/encryption/des/key-schedule", json={"key": typed}).get_json()
+            self.assertTrue(body["success"], body)
+            key8 = encryption._normalize_key(typed, 8)
+            self.assertEqual(body["result"]["key_hex"], key8.hex())
+            self.assertEqual(len(body["result"]["subkeys"]), 16)
+            self.assertEqual(body["result"]["subkeys"],
+                             des_core.generate_subkeys(des_core._bytes_to_bits(key8)))
+
+    def test_des_still_encrypts_and_decrypts(self):
+        enc = self.client.post("/api/encryption/des", json={"data": "Hello Lab", "key": "12345678"}).get_json()
+        self.assertTrue(enc["success"], enc)
+        dec = self.client.post("/api/decryption/des", json={"data": enc["result"], "key": "12345678"}).get_json()
+        self.assertTrue(dec["success"], dec)
+        self.assertEqual(dec["result"], "Hello Lab")
+
+
 class DiffieHellmanTests(unittest.TestCase):
     def test_both_sides_agree(self):
         result = dh_core.exchange(16)
@@ -341,6 +367,80 @@ class PipelineStepRouteTests(unittest.TestCase):
         body = res.get_json()
         self.assertTrue(body["success"])
         self.assertEqual(len(body["result"]["stages"]), 2)
+
+
+class DownloadRouteTests(unittest.TestCase):
+    """POST /api/download, the endpoint behind every tool's Download button."""
+
+    def setUp(self):
+        import app as app_module
+        self.client = app_module.app.test_client()
+
+    def test_saves_the_output_as_a_txt_file(self):
+        res = self.client.post("/api/download", json={"text": "C0D0 16 round keys\nK1 = 00011011",
+                                                      "filename": "des-round-keys.txt"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.mimetype, "text/plain")
+        self.assertIn("attachment", res.headers["Content-Disposition"])
+        self.assertIn("des-round-keys.txt", res.headers["Content-Disposition"])
+        self.assertEqual(res.data.decode("utf-8"), "C0D0 16 round keys\nK1 = 00011011")
+
+    def test_txt_is_added_when_the_name_has_no_extension(self):
+        res = self.client.post("/api/download", json={"text": "digest", "filename": "sha256-digest"})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("sha256-digest.txt", res.headers["Content-Disposition"])
+
+    def test_a_name_without_a_useful_filename_still_downloads(self):
+        res = self.client.post("/api/download", json={"text": "x"})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("yaoguai-output.txt", res.headers["Content-Disposition"])
+
+    def test_a_path_like_name_cannot_escape(self):
+        res = self.client.post("/api/download", json={"text": "x", "filename": "../../etc/passwd"})
+        self.assertEqual(res.status_code, 200)
+        disposition = res.headers["Content-Disposition"]
+        self.assertNotIn("/", disposition.split("filename=")[1])
+        self.assertTrue(disposition.endswith("etc_passwd.txt"))
+
+    def test_the_text_keeps_its_characters(self):
+        text = "مرحبا يا يوجي 妖怪\nK1 = 00011011\t✓\n"
+        res = self.client.post("/api/download", json={"text": text, "filename": "dh-shared-secret.txt"})
+        self.assertEqual(res.data.decode("utf-8"), text)
+
+    def test_empty_text_is_an_error_not_an_empty_file(self):
+        for empty in ("", "   \n\t"):
+            res = self.client.post("/api/download", json={"text": empty, "filename": "x.txt"})
+            self.assertEqual(res.status_code, 400)
+            body = res.get_json()
+            self.assertFalse(body["success"])
+            self.assertIn("empty", body["error"])
+
+    def test_missing_text_is_an_error(self):
+        res = self.client.post("/api/download", json={"filename": "x.txt"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("nothing to download", res.get_json()["error"])
+
+    def test_a_body_that_is_not_json_is_an_error(self):
+        res = self.client.post("/api/download", data="just text", content_type="text/plain")
+        self.assertEqual(res.status_code, 400)
+        self.assertFalse(res.get_json()["success"])
+
+    def test_text_that_is_not_a_string_is_refused(self):
+        res = self.client.post("/api/download", json={"text": {"a": 1}})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("must be a string", res.get_json()["error"])
+
+    def test_it_is_a_post(self):
+        self.assertEqual(self.client.get("/api/download").status_code, 405)
+
+    def test_the_other_routes_still_answer_with_json(self):
+        # Adding the download route must not change what any existing route returns.
+        hashed = self.client.post("/api/hashing/sha256", json={"data": "Hello Lab"}).get_json()
+        self.assertTrue(hashed["success"])
+        self.assertEqual(hashed["result"], hashlib.sha256(b"Hello Lab").hexdigest())
+        enc = self.client.post("/api/encryption/des", json={"data": "Hello Lab", "key": "12345678"}).get_json()
+        self.assertTrue(enc["success"])
+        self.assertIsInstance(enc["result"], str)
 
 
 if __name__ == "__main__":

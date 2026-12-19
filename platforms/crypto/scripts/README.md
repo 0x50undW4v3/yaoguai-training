@@ -222,6 +222,21 @@ number the page gives that stage in its log. Neither number is required.
 | POST | `/api/crack/hashcat` | same shape |
 | POST | `/api/hashescom` | `{"hash": "5d41...", "api_key": "..."}` |
 
+### Downloading a result
+
+One endpoint does not answer in JSON: it hands the text back as a file.
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/api/download` | `{"text": "a499f4e2...", "filename": "sha256-digest.txt"}` -> the text as a `text/plain` attachment |
+
+The file name goes through `secure_filename` and always ends in `.txt`, so
+`{"filename": "sha256-digest"}` downloads as `sha256-digest.txt` and a name
+with no usable characters falls back to `yaoguai-output.txt`. Empty or
+whitespace-only `text` is refused with `400` and a readable error rather than
+saved as an empty file. This is what the **Download** button beside every
+tool's **Copy** button calls.
+
 ## F. curl examples
 
 ```bash

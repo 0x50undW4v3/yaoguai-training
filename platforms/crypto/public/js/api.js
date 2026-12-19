@@ -184,6 +184,27 @@ async function apiFetch(path, bodyOrFormData, isJson = false) {
   return json.result !== undefined ? json.result : json;
 }
 
+/* POST /api/download: the text a tool produced comes back as a .txt file.
+   It returns the file instead of saving it, so the page saves it under the
+   name the server chose and can still show an error when the text is empty.
+   This is not a run, so it leaves the raw-response block alone. */
+async function apiDownloadText(text, filename) {
+  const res = await fetchWithErrors(API_BASE_URL + "/api/download", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, filename }),
+  });
+  if (!res.ok) {
+    let json = null;
+    try { json = await res.json(); } catch (e) { json = null; }
+    throw responseError(res, json);
+  }
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+  const saved = match ? match[1].replace(/['"]/g, "").trim() : "";
+  return { blob: await res.blob(), filename: saved || filename };
+}
+
 const CryptoAPI = {
   encoding: {
     hexEncode:   (data) => apiPost("/api/encoding/hex/encode",    { data }),
@@ -264,6 +285,9 @@ const CryptoAPI = {
   raw: {
     last: () => lastRawResponse,
     clear: () => { lastRawResponse = null; },
+  },
+  download: {
+    text: (text, filename) => apiDownloadText(text, filename),
   },
   auth: {
     getToken: getAuthToken,

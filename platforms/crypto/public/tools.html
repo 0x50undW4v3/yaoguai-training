@@ -58,7 +58,11 @@
 
     <div class="out-head">
       <label class="tool-label" for="output">Output</label>
-      <button class="btn btn-ghost btn-sm" id="copy-btn">Copy</button>
+      <div class="out-actions">
+        <button class="btn btn-ghost btn-sm" id="download-btn" type="button"
+                title="Save this output as a .txt file">Download</button>
+        <button class="btn btn-ghost btn-sm" id="copy-btn" type="button">Copy</button>
+      </div>
     </div>
     <textarea id="output" readonly spellcheck="false" placeholder="Result appears here"></textarea>
     <div class="tool-msg" id="msg" role="status"></div>
