@@ -47,6 +47,8 @@
 
     <div class="params" id="params"></div>
 
+    <div class="tool-detail" id="tool-detail" hidden></div>
+
     <div class="tool-actions">
       <button class="btn btn-primary" id="run-btn">Run</button>
       <button class="btn btn-ghost" id="use-btn" title="Copy the output into the input box">Output → Input</button>
@@ -79,7 +81,13 @@
   </main>
 </div>
 
-<script>window.CRYPTO_API_BASE = window.location.origin + "/crypto";</script>
+<script>
+/* Deployed, the crypto app is mounted at /crypto; served on its own (python app.py)
+   the API sits at /api on the same origin. api.js falls back the same way. */
+window.CRYPTO_API_BASE = window.location.pathname.startsWith("/crypto")
+  ? window.location.origin + "/crypto"
+  : window.location.origin;
+</script>
 <script src="js/api.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/tools-fx.js"></script>

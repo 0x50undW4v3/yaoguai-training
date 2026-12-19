@@ -26,6 +26,11 @@ import crack
 import hashescom
 import auth
 import database
+import des_core
+import sdes_core
+import dh_core
+import dss_core
+import pipeline_core
 from rsa_core import rsa_encrypt_int, rsa_decrypt_int
 
 HOST = "127.0.0.1"
@@ -162,6 +167,18 @@ def require(data, *fields):
         raise ValueError(f"Missing required field(s): {', '.join(missing)}")
 
 
+def to_int(value, label):
+    """Turn a form value into a whole number, with a readable error."""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} must be a whole number.")
+
+
+def as_int(data, name, label=None):
+    return to_int(data.get(name, ""), label or name)
+
+
 @app.errorhandler(RequestEntityTooLarge)
 def file_too_large(e):
     if request.path.startswith("/api/auth/"):
@@ -294,6 +311,27 @@ def des_encrypt_route():
         return err(str(e))
 
 
+@app.route("/api/encryption/des/key-schedule", methods=["POST"])
+def des_key_schedule_route():
+    data = get_json()
+    try:
+        require(data, "key")
+        key8 = encryption._normalize_key(data["key"], 8)
+        schedule = des_core.key_schedule(des_core._bytes_to_bits(key8))
+    except ValueError as e:
+        return err(str(e))
+    return ok({
+        "key_hex": key8.hex(),
+        "key_bytes": list(key8),
+        "key_bits": schedule["key"],
+        "pc1": schedule["pc1"],
+        "c0": schedule["c0"],
+        "d0": schedule["d0"],
+        "rounds": schedule["rounds"],
+        "subkeys": schedule["subkeys"],
+    })
+
+
 @app.route("/api/encryption/3des", methods=["POST"])
 def triple_des_encrypt_route():
     data = get_json()
@@ -301,6 +339,36 @@ def triple_des_encrypt_route():
         require(data, "data", "key1", "key2")
         return ok(encryption.triple_des_encrypt(
             data["data"], data["key1"], data["key2"], data.get("key3")))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/encryption/sdes/keygen", methods=["POST"])
+def sdes_keygen_route():
+    data = get_json()
+    try:
+        key = str(data.get("key") or "").strip() or sdes_core.generate_key()
+        schedule = sdes_core.key_schedule(sdes_core.normalize_key_bits(key))
+    except ValueError as e:
+        return err(str(e))
+    return ok({
+        "key": schedule["key"],
+        "key_decimal": int(schedule["key"], 2),
+        "p10": schedule["p10"],
+        "left0": schedule["left0"],
+        "right0": schedule["right0"],
+        "k1": schedule["k1"],
+        "k2": schedule["k2"],
+        "rounds": schedule["rounds"],
+    })
+
+
+@app.route("/api/encryption/sdes", methods=["POST"])
+def sdes_encrypt_route():
+    data = get_json()
+    try:
+        require(data, "data", "key")
+        return ok(encryption.sdes_encrypt_detailed(data["data"], data["key"]))
     except ValueError as e:
         return err(str(e))
 
@@ -323,7 +391,15 @@ def rsa_generate_keys_route():
         return err("bits must be an even number between 64 and 2048 (demo-sized).")
     keys = encryption.rsa_generate_keys(bits)
     # strings, not numbers: JSON numbers this large lose precision in JavaScript
-    return ok({"n": str(keys["n"]), "e": str(keys["e"]), "d": str(keys["d"])})
+    return ok({
+        "bits": bits,
+        "p": str(keys["p"]),
+        "q": str(keys["q"]),
+        "n": str(keys["n"]),
+        "phi": str(keys["phi"]),
+        "e": str(keys["e"]),
+        "d": str(keys["d"]),
+    })
 
 
 @app.route("/api/encryption/rsa", methods=["POST"])
@@ -332,6 +408,124 @@ def rsa_encrypt_route():
     try:
         require(data, "data", "e", "n")
         return ok(encryption.rsa_encrypt(data["data"], int(data["e"]), int(data["n"])))
+    except ValueError as e:
+        return err(str(e))
+
+
+# -------------------------------------------------- DIFFIE-HELLMAN (KEY EXCHANGE)
+@app.route("/api/keyexchange/dh/parameters", methods=["POST"])
+def dh_parameters_route():
+    data = get_json()
+    try:
+        bits = to_int(data.get("bits", 16), "bits")
+        return ok(dh_core.generate_parameters(bits))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/keyexchange/dh/public-key", methods=["POST"])
+def dh_public_key_route():
+    data = get_json()
+    try:
+        require(data, "p", "g")
+        p = as_int(data, "p", "p")
+        g = as_int(data, "g", "g")
+        private = str(data.get("private_key") or "").strip()
+        private = as_int(data, "private_key", "private key") if private else dh_core.random_private_key(p)
+        return ok({
+            "p": p,
+            "g": g,
+            "private_key": private,
+            "public_key": dh_core.public_key(g, private, p),
+        })
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/keyexchange/dh/shared-secret", methods=["POST"])
+def dh_shared_secret_route():
+    data = get_json()
+    try:
+        require(data, "p", "private_key", "peer_public_key")
+        p = as_int(data, "p", "p")
+        private = as_int(data, "private_key", "private key")
+        peer_public = as_int(data, "peer_public_key", "the other side's public key")
+        return ok({
+            "p": p,
+            "private_key": private,
+            "peer_public_key": peer_public,
+            "shared_secret": dh_core.shared_secret(peer_public, private, p),
+        })
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/keyexchange/dh/exchange", methods=["POST"])
+def dh_exchange_route():
+    """Both sides in one call: parameters, two key pairs and both secrets."""
+    data = get_json()
+    try:
+        bits = to_int(data.get("bits", 16), "bits")
+        return ok(dh_core.exchange(bits))
+    except ValueError as e:
+        return err(str(e))
+
+
+# --------------------------------------------------------------- DSS SIGNATURES
+@app.route("/api/signature/dss/parameters", methods=["POST"])
+def dss_parameters_route():
+    data = get_json()
+    try:
+        q_bits = to_int(data.get("q_bits", dss_core.DEFAULT_Q_BITS), "q_bits")
+        p_bits = to_int(data.get("p_bits", dss_core.DEFAULT_P_BITS), "p_bits")
+        return ok(dss_core.generate_parameters(q_bits, p_bits))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/signature/dss/keygen", methods=["POST"])
+def dss_keygen_route():
+    data = get_json()
+    try:
+        if str(data.get("p") or "").strip():
+            p = as_int(data, "p", "p")
+            q = as_int(data, "q", "q")
+            g = as_int(data, "g", "g")
+            params = {"p": p, "q": q, "g": g}
+        else:
+            params = dss_core.generate_parameters()
+        keys = dss_core.generate_keypair(params["p"], params["q"], params["g"])
+        return ok({**params, "x": keys["x"], "y": keys["y"]})
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/signature/dss/sign", methods=["POST"])
+def dss_sign_route():
+    data = get_json()
+    try:
+        require(data, "data", "p", "q", "g", "x")
+        p = as_int(data, "p", "p")
+        q = as_int(data, "q", "q")
+        g = as_int(data, "g", "g")
+        x = as_int(data, "x", "private key x")
+        return ok(dss_core.sign(data["data"], p, q, g, x))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/signature/dss/verify", methods=["POST"])
+def dss_verify_route():
+    data = get_json()
+    try:
+        require(data, "data", "p", "q", "g", "y", "r", "s")
+        p = as_int(data, "p", "p")
+        q = as_int(data, "q", "q")
+        g = as_int(data, "g", "g")
+        y = as_int(data, "y", "public key y")
+        r = as_int(data, "r", "r")
+        s = as_int(data, "s", "s")
+        return ok(dss_core.verify(data["data"], p, q, g, y, r, s))
     except ValueError as e:
         return err(str(e))
 
@@ -376,6 +570,16 @@ def triple_des_decrypt_route():
             data["data"], data["key1"], data["key2"], data.get("key3")))
     except (ValueError, binascii.Error):
         return err("Invalid key(s) or malformed ciphertext.")
+
+
+@app.route("/api/decryption/sdes", methods=["POST"])
+def sdes_decrypt_route():
+    data = get_json()
+    try:
+        require(data, "data", "key")
+        return ok(decryption.sdes_decrypt_detailed(data["data"], data["key"]))
+    except (ValueError, binascii.Error):
+        return err("Invalid S-DES key or malformed ciphertext.")
 
 
 @app.route("/api/decryption/aes", methods=["POST"])
@@ -515,6 +719,23 @@ def hashescom_identify_route():
         extended = str(data.get("extended", "false")).lower() in ("true", "1", "yes")
         result = hashescom.hashescom_identify(data["hash"], extended=extended)
         return jsonify(result)
+    except ValueError as e:
+        return err(str(e))
+
+
+# ------------------------------------------------------------------ PIPELINE
+@app.route("/api/pipeline/algorithms", methods=["GET", "POST"])
+def pipeline_algorithms_route():
+    return ok({"algorithms": pipeline_core.describe_steps(),
+               "max_stages": pipeline_core.MAX_STAGES})
+
+
+@app.route("/api/pipeline/run", methods=["POST"])
+def pipeline_run_route():
+    data = get_json()
+    try:
+        steps = data.get("steps")
+        return ok(pipeline_core.run_pipeline(steps, data.get("input", "")))
     except ValueError as e:
         return err(str(e))
 

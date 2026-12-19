@@ -126,6 +126,42 @@ def generate_subkeys(key_bits_56_input_64: str):
     return subkeys
 
 
+def key_schedule(key_bits64: str) -> dict:
+    """Show the whole DES key schedule step by step.
+
+    key_bits64: 64-bit binary string. Returns the PC-1 output, the two 28-bit
+    halves C0 and D0, and for each of the 16 rounds the left shift amount, the
+    shifted C and D halves and the 48-bit subkey produced by PC-2.
+    """
+    if len(key_bits64) != 64 or any(ch not in "01" for ch in key_bits64):
+        raise ValueError("DES key must be 64 bits")
+    key_p = _permute(key_bits64, PC1)
+    left, right = key_p[:28], key_p[28:]
+    rounds = []
+    for index, shift in enumerate(SHIFTS):
+        before = (left, right)
+        left = _left_shift(left, shift)
+        right = _left_shift(right, shift)
+        rounds.append({
+            "round": index + 1,
+            "shift": shift,
+            "c_before": before[0],
+            "d_before": before[1],
+            "c": left,
+            "d": right,
+            "cd": left + right,
+            "subkey": _permute(left + right, PC2),
+        })
+    return {
+        "key": key_bits64,
+        "pc1": key_p,
+        "c0": key_p[:28],
+        "d0": key_p[28:],
+        "rounds": rounds,
+        "subkeys": [entry["subkey"] for entry in rounds],
+    }
+
+
 def _sbox_substitute(bits48: str) -> str:
     out = ""
     for i in range(8):

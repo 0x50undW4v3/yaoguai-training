@@ -9,6 +9,7 @@ from des_core import des_decrypt_bytes
 from aes_core import aes_decrypt_bytes
 from rsa_core import rsa_decrypt_int, int_to_text
 from encryption import _normalize_key
+import sdes_core
 
 
 def _unb64(data: str) -> bytes:
@@ -88,6 +89,50 @@ def triple_des_decrypt(data_b64: str, key1: str, key2: str, key3: str = None) ->
     if 1 <= pad_len <= 8:
         step3 = step3[:-pad_len]
     return bytes(step3).decode("utf-8", errors="replace")
+
+
+def sdes_decrypt_detailed(data: str, key: str) -> dict:
+    """Reverse of encryption.sdes_encrypt_detailed, block by block."""
+    key_bits = sdes_core.normalize_key_bits(key)
+    schedule = sdes_core.key_schedule(key_bits)
+    text = (data or "").strip()
+
+    if sdes_core.is_block_bits(text):
+        plain_bits = sdes_core.decrypt_block(text, key_bits)
+        return {
+            "mode": "binary",
+            "key": key_bits,
+            "k1": schedule["k1"],
+            "k2": schedule["k2"],
+            "plaintext": plain_bits,
+            "plaintext_text": chr(int(plain_bits, 2)),
+            "blocks": [{"cipher_bits": text, "plain_bits": plain_bits}],
+        }
+
+    raw = _unb64(data)
+    if not raw:
+        raise ValueError("Enter an 8-bit block or S-DES ciphertext.")
+    blocks = []
+    plain_bytes = bytearray()
+    for byte in raw:
+        cipher_bits = f"{byte:08b}"
+        plain_bits = sdes_core.decrypt_block(cipher_bits, key_bits)
+        plain_bytes.append(int(plain_bits, 2))
+        blocks.append({"cipher_bits": cipher_bits, "plain_bits": plain_bits})
+    return {
+        "mode": "text",
+        "key": key_bits,
+        "k1": schedule["k1"],
+        "k2": schedule["k2"],
+        "plaintext": bytes(plain_bytes).decode("utf-8", errors="replace"),
+        "blocks": blocks,
+    }
+
+
+def sdes_decrypt(data: str, key: str) -> str:
+    """The recovered plaintext as a single string."""
+    result = sdes_decrypt_detailed(data, key)
+    return result["plaintext"]
 
 
 def aes_decrypt(data_b64: str, key: str) -> str:

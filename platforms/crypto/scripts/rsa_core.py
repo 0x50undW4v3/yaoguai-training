@@ -70,7 +70,7 @@ def generate_keypair(bits=512):
     while _egcd(e, phi)[0] != 1:
         e += 2
     d = _modinv(e, phi)
-    return {"n": n, "e": e, "d": d, "p": p, "q": q}
+    return {"n": n, "e": e, "d": d, "p": p, "q": q, "phi": phi}
 
 
 def rsa_encrypt_int(m: int, e: int, n: int) -> int:

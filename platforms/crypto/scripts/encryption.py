@@ -10,6 +10,7 @@ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
 from des_core import des_encrypt_bytes
 from aes_core import aes_encrypt_bytes
 from rsa_core import rsa_encrypt_int, text_to_int, generate_keypair
+import sdes_core
 
 
 def _b64(data: bytes) -> str:
@@ -147,6 +148,61 @@ def triple_des_encrypt(data: str, key1: str, key2: str, key3: str = None) -> str
         block = d._bytes_to_bits(bytes(step2[i:i + 8]))
         step3 += d._bits_to_bytes(d._des_block(block, subkeys3, decrypt=False))
     return _b64(bytes(step3))
+
+
+SDES_MAX_CHARS = 512
+
+
+def sdes_encrypt_detailed(data: str, key: str) -> dict:
+    """Encrypt with S-DES and report every block.
+
+    Two input shapes are accepted:
+    - one 8-bit block ("01110010"): the output is the matching 8-bit block,
+      which is the textbook example;
+    - any other text: every UTF-8 byte is encrypted as its own block and the
+      ciphertext comes back as Base64, like the DES and AES tools.
+    """
+    key_bits = sdes_core.normalize_key_bits(key)
+    schedule = sdes_core.key_schedule(key_bits)
+    text = (data or "").strip()
+
+    if sdes_core.is_block_bits(text):
+        cipher_bits = sdes_core.encrypt_block(text, key_bits)
+        return {
+            "mode": "binary",
+            "key": key_bits,
+            "k1": schedule["k1"],
+            "k2": schedule["k2"],
+            "ciphertext": cipher_bits,
+            "ciphertext_hex": f"{int(cipher_bits, 2):02x}",
+            "blocks": [{"plain_bits": text, "cipher_bits": cipher_bits,
+                        "cipher_hex": f"{int(cipher_bits, 2):02x}"}],
+        }
+
+    if len(data or "") > SDES_MAX_CHARS:
+        raise ValueError(f"S-DES is a teaching cipher: keep the text under {SDES_MAX_CHARS} characters.")
+    blocks = []
+    cipher_bytes = bytearray()
+    for byte in (data or "").encode("utf-8"):
+        plain_bits = f"{byte:08b}"
+        cipher_bits = sdes_core.encrypt_block(plain_bits, key_bits)
+        cipher_bytes.append(int(cipher_bits, 2))
+        blocks.append({"plain_bits": plain_bits, "cipher_bits": cipher_bits,
+                       "cipher_hex": f"{int(cipher_bits, 2):02x}"})
+    return {
+        "mode": "text",
+        "key": key_bits,
+        "k1": schedule["k1"],
+        "k2": schedule["k2"],
+        "ciphertext": _b64(bytes(cipher_bytes)),
+        "ciphertext_hex": bytes(cipher_bytes).hex(),
+        "blocks": blocks,
+    }
+
+
+def sdes_encrypt(data: str, key: str) -> str:
+    """The ciphertext as a single string (binary block or Base64 text)."""
+    return sdes_encrypt_detailed(data, key)["ciphertext"]
 
 
 def aes_encrypt(data: str, key: str) -> str:

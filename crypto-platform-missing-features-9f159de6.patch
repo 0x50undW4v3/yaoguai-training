@@ -1,0 +1,2163 @@
+diff --git a/platforms/crypto/public/assets/tools-ui.css b/platforms/crypto/public/assets/tools-ui.css
+index 383ebba..8699830 100644
+--- a/platforms/crypto/public/assets/tools-ui.css
++++ b/platforms/crypto/public/assets/tools-ui.css
+@@ -88,3 +88,27 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
+   body::before,.tools-list a,.tools-group,.tools-main *{ animation:none!important; transition:none!important; }
+   .tools-list a,.tools-group{ opacity:1; transform:none; }
+ }
++
++/* ---------- step-by-step detail panel (key schedules, block tables, pipeline log) ---------- */
++.tool-detail{ margin-top:16px; border:1px solid var(--line); border-left:3px solid var(--yg-red);
++  background:#000; padding:14px 16px; font-family:var(--mono); font-size:12.5px; line-height:1.65;
++  color:var(--paper-dim); white-space:pre-wrap; overflow-wrap:anywhere; max-height:440px; overflow:auto;
++  animation:fx-in .45s var(--ease); }
++.tool-detail[hidden]{ display:none; }
++
++/* ---------- pipeline builder ---------- */
++.pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }
++.pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
++.pipe-toolbar select{ width:auto; min-width:220px; }
++.pipe-note{ font-size:12.5px; color:var(--paper-faint); }
++.pipe-steps{ display:flex; flex-direction:column; gap:10px; }
++.pipe-step{ border:1px solid var(--line); border-left:3px solid var(--yg-red); background:rgba(143,10,16,.06);
++  padding:12px 14px; animation:fx-in .35s var(--ease); }
++.pipe-step-head{ display:flex; align-items:center; gap:10px; }
++.pipe-step-head strong{ font-family:var(--serif); font-weight:400; font-size:16px; color:var(--paper); }
++.pipe-step-head .btn{ margin-left:auto; }
++.pipe-num{ font-family:var(--mono); font-size:11px; color:#fff; background:var(--yg-red); padding:2px 8px; }
++.pipe-step p{ margin:6px 0 0; font-size:12.5px; color:var(--paper-faint); }
++.pipe-params{ display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:10px; margin-top:10px; }
++.pipe-params label{ display:block; font-size:12px; color:var(--paper-dim); margin-bottom:4px; }
++.pipe-empty{ border:1px dashed var(--line); padding:18px; text-align:center; color:var(--paper-faint); font-size:13px; }
+diff --git a/platforms/crypto/public/assets/user-manual.md b/platforms/crypto/public/assets/user-manual.md
+index 9c41d72..b9ddda9 100644
+--- a/platforms/crypto/public/assets/user-manual.md
++++ b/platforms/crypto/public/assets/user-manual.md
+@@ -21,7 +21,7 @@ This starts the unified Flask server hosting both the REST API and the frontend
+ ## 2. Tools Workbench Overview
+ 
+ Navigate to **Tools** in the top navigation bar (`tools.html`) to access the interactive cryptography workbench:
+-- **Sidebar**: Select any cryptographic primitive organized by category: Encoding (Hex, Base64, ASCII, URL), Encryption (XOR, RC4, DES, 3DES, AES, RSA), Hashing (MD5, SHA-1, SHA-256, bcrypt), Cracking, and File Crypto.
++- **Sidebar**: Select any cryptographic primitive organized by category: Encoding (Hex, Base64, ASCII, URL), Encryption (XOR, RC4, DES, DES round keys, 3DES, AES, S-DES, RSA, RSA key generation, Diffie-Hellman, DSS signatures), Hashing (MD5, SHA-1, SHA-256, bcrypt), Cracking, Pipeline, and File Crypto.
+ - **Mode Switch**: Toggle between operations (e.g., Encode / Decode, Encrypt / Decrypt, Hash / Verify).
+ - **Output → Input**: Instantly copies the current result into the input box to chain operations together.
+ - **API Status**: The top bar chip monitors real-time connectivity to the local Flask backend.
+@@ -69,6 +69,17 @@ Under **Crack a hash**, three dedicated modes assist with CTF challenges and aud
+ 
+ ---
+ 
+-## 5. Lessons & CTF Challenges
++## 5. S-DES, Key Exchange, Signatures and Pipelines
++
++- **S-DES**: simplified DES, one 8-bit block at a time with a 10-bit key. **Generate key** makes a random key (or explains the key you typed), **Encrypt** and **Decrypt** accept either a single block such as `01110010` or any text, which is processed block by block. The working (K1, K2 and every block) is printed under the form.
++- **DES round keys**: the DES key schedule step by step: PC-1, the 28-bit halves C0 and D0, all 16 left shifts and the 16 round keys produced by PC-2.
++- **Diffie-Hellman**: **Parameters** picks a demo prime p and a generator g, **Public key** turns a private key into a public key, **Shared secret** computes the shared number from the other side's public key, and **Two-party demo** runs a whole exchange for both sides.
++- **DSS signatures**: **Parameters** picks p, q and g, **Key pair** creates the private key x and public key y, **Sign** signs the message in the input box, and **Verify** checks a signature against y.
++- **RSA key generation**: produces a full key pair and shows p, q, n, phi(n), e and d.
++- **Pipeline**: chain algorithms in one run. Pick a step, add it, fill in its parameters, then press **Run pipeline**. Every step receives the previous step's output plus the key/context metadata, and the stage log shows each step's input, output and metadata. **Load DES -> SHA-1 example** fills in the example from the project brief: `Hello Lab` -> DES encrypt with K1 -> SHA-1 over the ciphertext, returning `{ciphertext, digest}`.
++
++---
++
++## 6. Lessons & CTF Challenges
+ 
+ Click **Encoding**, **Encryption**, or **Hashing** in the top navigation bar to explore interactive lessons. Read historical context and algorithm specifications, solve comprehension checkpoints, and solve end-of-module CTF challenges by recovering secret flags in the `flag{...}` format. Mark each lesson complete to track your overall curriculum progress.
+diff --git a/platforms/crypto/public/js/api.js b/platforms/crypto/public/js/api.js
+index 2ac82b6..2e43096 100644
+--- a/platforms/crypto/public/js/api.js
++++ b/platforms/crypto/public/js/api.js
+@@ -185,6 +185,9 @@ const CryptoAPI = {
+     aes:  (data, key) => apiPost("/api/encryption/aes",  { data, key }),
+     rsaGenerateKeys: (bits) => apiPost("/api/encryption/rsa/generate-keys", { bits }),
+     rsa:  (data, e, n) => apiPost("/api/encryption/rsa", { data, e, n }),
++    sdesKeygen: (key) => apiPost("/api/encryption/sdes/keygen", { key }),
++    sdes: (data, key) => apiPost("/api/encryption/sdes", { data, key }),
++    desKeySchedule: (key) => apiPost("/api/encryption/des/key-schedule", { key }),
+   },
+   decryption: {
+     xor:  (data, key) => apiPost("/api/decryption/xor",  { data, key }),
+@@ -193,6 +196,24 @@ const CryptoAPI = {
+     des3: (data, key1, key2, key3) => apiPost("/api/decryption/3des", { data, key1, key2, key3 }),
+     aes:  (data, key) => apiPost("/api/decryption/aes",  { data, key }),
+     rsa:  (data, d, n) => apiPost("/api/decryption/rsa", { data, d, n }),
++    sdes: (data, key) => apiPost("/api/decryption/sdes", { data, key }),
++  },
++  keyExchange: {
++    dhParameters: (bits) => apiPost("/api/keyexchange/dh/parameters", { bits }),
++    dhPublicKey: (p, g, privateKey) => apiPost("/api/keyexchange/dh/public-key", { p, g, private_key: privateKey }),
++    dhSharedSecret: (p, privateKey, peerPublicKey) => apiPost("/api/keyexchange/dh/shared-secret",
++      { p, private_key: privateKey, peer_public_key: peerPublicKey }),
++    dhExchange: (bits) => apiPost("/api/keyexchange/dh/exchange", { bits }),
++  },
++  signature: {
++    dssParameters: (qBits, pBits) => apiPost("/api/signature/dss/parameters", { q_bits: qBits, p_bits: pBits }),
++    dssKeygen: (p, q, g) => apiPost("/api/signature/dss/keygen", { p, q, g }),
++    dssSign: (data, p, q, g, x) => apiPost("/api/signature/dss/sign", { data, p, q, g, x }),
++    dssVerify: (data, p, q, g, y, r, s) => apiPost("/api/signature/dss/verify", { data, p, q, g, y, r, s }),
++  },
++  pipeline: {
++    algorithms: () => apiGet("/api/pipeline/algorithms"),
++    run: (input, steps) => apiPost("/api/pipeline/run", { input, steps }),
+   },
+   hashing: {
+     md5:    (data) => apiPost("/api/hashing/md5",    { data }),
+diff --git a/platforms/crypto/public/js/tools.js b/platforms/crypto/public/js/tools.js
+index 1876781..55bfbb2 100644
+--- a/platforms/crypto/public/js/tools.js
++++ b/platforms/crypto/public/js/tools.js
+@@ -40,6 +40,11 @@ const TOOLS = [
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => T.encryption.des(i, p.key) },
+       { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => T.decryption.des(i.trim(), p.key) } ] },
++  { id: "des-keys", name: "DES round keys", desc: "The DES key schedule step by step: one 8-byte key, PC-1, the two 28-bit halves, all 16 left shifts and PC-2.",
++    params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678" } ],
++    modes: [
++      { name: "Key schedule", endpoint: "/api/encryption/des/key-schedule", needsInput: false,
++        run: (i, p) => T.encryption.desKeySchedule(p.deskey).then(fmtDesSchedule) } ] },
+   { id: "3des", name: "Triple DES", desc: "DES applied three times. Leave key 3 empty to reuse key 1.",
+     params: [ { id: "key1", label: "Key 1", placeholder: "first key" }, { id: "key2", label: "Key 2", placeholder: "second key" }, { id: "key3", label: "Key 3 (optional)", placeholder: "third key", optional: true } ],
+     modes: [
+@@ -49,12 +54,69 @@ const TOOLS = [
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/aes", run: (i, p) => T.encryption.aes(i, p.key) },
+       { name: "Decrypt", endpoint: "/api/decryption/aes", run: (i, p) => T.decryption.aes(i.trim(), p.key) } ] },
++  { id: "sdes", name: "S-DES", desc: "Simplified DES: one 8-bit block, a 10-bit key and two rounds. Enter a block such as 01110010 for the textbook result, or any text to run it block by block.",
++    params: [ { id: "sdes_key", label: "10-bit key (binary, decimal or text)", placeholder: "1010000010" } ],
++    modes: [
++      { name: "Encrypt", endpoint: "/api/encryption/sdes", inputLabel: "Plaintext or one 8-bit block",
++        placeholder: "01110010, or any text such as Hello Lab",
++        run: (i, p) => T.encryption.sdes(i, p.sdes_key).then(fmtSdesEncrypt) },
++      { name: "Decrypt", endpoint: "/api/decryption/sdes", inputLabel: "Ciphertext or one 8-bit block",
++        placeholder: "01110111, or Base64 / hex ciphertext",
++        run: (i, p) => T.decryption.sdes(i.trim(), p.sdes_key).then(fmtSdesDecrypt) },
++      { name: "Generate key", endpoint: "/api/encryption/sdes/keygen", needsInput: false,
++        run: (i, p) => T.encryption.sdesKeygen(p.sdes_key).then(fmtSdesKey) } ] },
+   { id: "rsa", name: "RSA", desc: "Public-key demo. Generate a key pair, then encrypt with (e, n) and decrypt with (d, n). Keep messages short.",
+     custom: "rsa",
+     params: [ { id: "n", label: "n (modulus)", placeholder: "click Generate keys", area: true }, { id: "e", label: "e (public exponent)", placeholder: "65537" }, { id: "d", label: "d (private exponent)", placeholder: "needed to decrypt", area: true } ],
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/rsa", run: (i, p) => T.encryption.rsa(i, p.e, p.n) },
+       { name: "Decrypt", endpoint: "/api/decryption/rsa", run: (i, p) => T.decryption.rsa(i.trim(), p.d, p.n) } ] },
++  { id: "rsa-keygen", name: "RSA key generation", custom: "rsa-keygen",
++    desc: "Generate a whole RSA key pair and see every value: the two primes p and q, the modulus n, phi(n), the public exponent e and the private exponent d.",
++    params: [] },
++  { id: "dh", name: "Diffie-Hellman", desc: "Two sides agree on a shared secret over a public channel. Demo-sized primes so every number fits on screen.",
++    modes: [
++      { name: "Parameters", endpoint: "/api/keyexchange/dh/parameters", needsInput: false,
++        params: [ { id: "dh_bits", label: "Prime size", type: "select", options: [["16", "16-bit"], ["8", "8-bit (tiny)"], ["24", "24-bit"], ["32", "32-bit"]] } ],
++        run: (i, p) => T.keyExchange.dhParameters(parseInt(p.dh_bits, 10)).then(fmtDhParameters) },
++      { name: "Public key", endpoint: "/api/keyexchange/dh/public-key", needsInput: false,
++        params: [ { id: "dh_p", label: "p (prime)", placeholder: "from Parameters" },
++                  { id: "dh_g", label: "g (generator)", placeholder: "from Parameters" },
++                  { id: "dh_private", label: "Private key (empty = random)", placeholder: "e.g. 7", optional: true } ],
++        run: (i, p) => T.keyExchange.dhPublicKey(p.dh_p.trim(), p.dh_g.trim(), p.dh_private.trim()).then(fmtDhPublic) },
++      { name: "Shared secret", endpoint: "/api/keyexchange/dh/shared-secret", needsInput: false,
++        params: [ { id: "dh_p", label: "p (prime)", placeholder: "from Parameters" },
++                  { id: "dh_private", label: "Your private key", placeholder: "from Public key" },
++                  { id: "dh_peer", label: "Their public key", placeholder: "sent to you" } ],
++        run: (i, p) => T.keyExchange.dhSharedSecret(p.dh_p.trim(), p.dh_private.trim(), p.dh_peer.trim()).then(fmtDhSecret) },
++      { name: "Two-party demo", endpoint: "/api/keyexchange/dh/exchange", needsInput: false,
++        params: [ { id: "dh_bits", label: "Prime size", type: "select", options: [["16", "16-bit"], ["8", "8-bit (tiny)"], ["24", "24-bit"], ["32", "32-bit"]] } ],
++        run: (i, p) => T.keyExchange.dhExchange(parseInt(p.dh_bits, 10)).then(fmtDhExchange) } ] },
++  { id: "dss", name: "DSS signatures", desc: "Sign a message with the DSS/DSA scheme and check the signature with the public key. Simplified parameters for learning.",
++    modes: [
++      { name: "Parameters", endpoint: "/api/signature/dss/parameters", needsInput: false,
++        params: [ { id: "dss_q_bits", label: "q size", type: "select", options: [["8", "8-bit"], ["16", "16-bit"]] },
++                  { id: "dss_p_bits", label: "p size", type: "select", options: [["24", "24-bit"], ["32", "32-bit"], ["48", "48-bit"]] } ],
++        run: (i, p) => T.signature.dssParameters(parseInt(p.dss_q_bits, 10), parseInt(p.dss_p_bits, 10)).then(fmtDssParams) },
++      { name: "Key pair", endpoint: "/api/signature/dss/keygen", needsInput: false,
++        params: [ { id: "dss_p", label: "p (empty = generate)", placeholder: "from Parameters", optional: true },
++                  { id: "dss_q", label: "q (empty = generate)", placeholder: "from Parameters", optional: true },
++                  { id: "dss_g", label: "g (empty = generate)", placeholder: "from Parameters", optional: true } ],
++        run: (i, p) => T.signature.dssKeygen(p.dss_p.trim(), p.dss_q.trim(), p.dss_g.trim()).then(fmtDssKeygen) },
++      { name: "Sign", endpoint: "/api/signature/dss/sign", inputLabel: "Message to sign", placeholder: "the message to sign, e.g. Hello Lab",
++        params: [ { id: "dss_p", label: "p", placeholder: "from Key pair" },
++                  { id: "dss_q", label: "q", placeholder: "from Key pair" },
++                  { id: "dss_g", label: "g", placeholder: "from Key pair" },
++                  { id: "dss_x", label: "x (private key)", placeholder: "from Key pair" } ],
++        run: (i, p) => T.signature.dssSign(i, p.dss_p.trim(), p.dss_q.trim(), p.dss_g.trim(), p.dss_x.trim()).then(fmtDssSign) },
++      { name: "Verify", endpoint: "/api/signature/dss/verify", inputLabel: "Message to verify", placeholder: "the same message that was signed",
++        params: [ { id: "dss_p", label: "p", placeholder: "from Key pair" },
++                  { id: "dss_q", label: "q", placeholder: "from Key pair" },
++                  { id: "dss_g", label: "g", placeholder: "from Key pair" },
++                  { id: "dss_y", label: "y (public key)", placeholder: "from Key pair" },
++                  { id: "dss_r", label: "r", placeholder: "from Sign" },
++                  { id: "dss_s", label: "s", placeholder: "from Sign" } ],
++        run: (i, p) => T.signature.dssVerify(i, p.dss_p.trim(), p.dss_q.trim(), p.dss_g.trim(), p.dss_y.trim(), p.dss_r.trim(), p.dss_s.trim()).then(fmtDssVerify) } ] },
+ 
+   { group: "Hashing" },
+   { id: "md5", name: "MD5", desc: "128-bit digest. Broken for security — fine for learning.",
+@@ -93,6 +155,11 @@ const TOOLS = [
+             : "Could not identify algorithm — hash format unrecognised by Hashes.com.") },
+     ] },
+ 
++  { group: "Pipeline" },
++  { id: "pipeline", name: "Pipeline", custom: "pipeline",
++    desc: "Chain several algorithms in one run. Every step receives the previous step's output plus the key/context metadata, and every stage is logged. Try the example: plaintext -> DES encrypt with K1 -> SHA-1 over the ciphertext.",
++    modes: [] },
++
+   { group: "File Crypto" },
+   { id: "file-encrypt", name: "File Encrypt", custom: "file-encrypt",
+     desc: "Upload a .txt file and encrypt it. DES: download the encrypted file and remember your key. Hybrid RSA+DES: a random session key is generated, encrypted with your RSA public key, and bundled separately — you need your private key (d) to decrypt later.",
+@@ -1003,13 +1070,19 @@ function renderModes(){
+ function renderMeta(){
+   const m = state.tool.modes[state.mode];
+   els.endpoint.textContent = "POST " + m.endpoint;
+-  els.run.textContent = m.name === "Hash" ? "Hash" : (m.name === "Identify algorithm" ? "Identify" : m.name);
+-  $("input-label").textContent = (state.tool.id === "bcrypt" && m.name === "Verify") ? "Password"
++  els.run.textContent = m.runLabel || (m.name === "Hash" ? "Hash" : (m.name === "Identify algorithm" ? "Identify" : m.name));
++  const defaultLabel = (state.tool.id === "bcrypt" && m.name === "Verify") ? "Password"
+     : (state.tool.id === "crack" && m.name === "Identify algorithm") ? "Hash to identify"
+     : state.tool.id === "crack" ? "Hash to crack" : "Input";
+-  els.input.placeholder = (state.tool.id === "crack" && m.name === "Identify algorithm")
++  const defaultPlaceholder = (state.tool.id === "crack" && m.name === "Identify algorithm")
+     ? "paste any unknown hash (e.g. 5f4dcc3b5aa765d61d8327deb882cf99 or $2y$10$…)"
+     : state.tool.id === "crack" ? "paste a hash, e.g. 5f4dcc3b5aa765d61d8327deb882cf99" : "Type or paste text here…";
++  $("input-label").textContent = m.inputLabel || defaultLabel;
++  els.input.placeholder = m.placeholder || defaultPlaceholder;
++  // Modes that take no input (key generation, parameters) hide the input box.
++  const usesInput = m.needsInput !== false;
++  els.input.style.display = usesInput ? "" : "none";
++  $("input-label").style.display = usesInput ? "" : "none";
+ }
+ 
+ function selectTool(id){
+@@ -1017,12 +1090,15 @@ function selectTool(id){
+   state.tool = t; state.mode = 0; state.values = {};
+   els.title.textContent = t.name; els.desc.textContent = t.desc;
+   els.list.querySelectorAll("a").forEach(a => a.classList.toggle("current", a.dataset.id === t.id));
+-  els.output.value = ""; setMsg("");
++  els.output.value = ""; setMsg(""); showDetail("");
+ 
+   const isFileTool = t.id === "file-encrypt" || t.id === "file-decrypt";
+-  els.input.style.display = isFileTool ? "none" : "";
++  const hidesInput = isFileTool || t.custom === "rsa-keygen";
++  const useBtn = $("use-btn");
++  if (useBtn) useBtn.style.display = t.custom === "rsa-keygen" ? "none" : "";
++  els.input.style.display = hidesInput ? "none" : "";
+   const inLab = $("input-label");
+-  if (inLab) inLab.style.display = isFileTool ? "none" : "";
++  if (inLab) inLab.style.display = hidesInput ? "none" : "";
+   const actions = document.querySelector(".tool-actions");
+   if (actions) actions.style.display = isFileTool ? "none" : "";
+   const outHead = document.querySelector(".out-head");
+@@ -1035,6 +1111,14 @@ function selectTool(id){
+   } else if (t.id === "file-decrypt") {
+     els.modes.style.display = "none";
+     renderFileDecryptUI();
++  } else if (t.custom === "pipeline") {
++    els.modes.style.display = "none";
++    renderCustomMeta("/api/pipeline/run", "Run pipeline", "Plaintext input");
++    renderPipelineUI();
++  } else if (t.custom === "rsa-keygen") {
++    els.modes.style.display = "none";
++    renderCustomMeta("/api/encryption/rsa/generate-keys", "Generate keys", null);
++    renderRsaKeygenUI();
+   } else {
+     renderModes();
+     renderParams();
+@@ -1044,10 +1128,12 @@ function selectTool(id){
+ 
+ async function run(){
+   if (!state.tool || state.tool.id === "file-encrypt" || state.tool.id === "file-decrypt") return;
++  if (state.tool.custom === "pipeline") return runPipeline();
++  if (state.tool.custom === "rsa-keygen") return runRsaKeygen();
+   const t = state.tool, m = t.modes[state.mode];
+   if (!m) return;
+   const input = els.input.value;
+-  if (!input){ setMsg("Enter some input first.", "bad"); return; }
++  if (!input && m.needsInput !== false){ setMsg("Enter some input first.", "bad"); return; }
+   const params = {};
+   currentParams().forEach(p => { params[p.id] = (state.values[p.id] != null ? state.values[p.id] : (p.value || "")).toString(); });
+   const missing = currentParams().filter(p => !p.optional && p.id !== "rounds" && !params[p.id].trim());
+@@ -1055,9 +1141,18 @@ async function run(){
+   els.run.disabled = true; setMsg("Working…");
+   try {
+     const res = await m.run(input, params);
+-    els.output.value = asText(res); setMsg("Done.", "ok");
++    // A mode may return { output, detail }: the output is the value you can chain,
++    // the detail is the step-by-step working shown under the form.
++    if (res && typeof res === "object" && !Array.isArray(res) && res.output !== undefined){
++      els.output.value = asText(res.output);
++      showDetail(res.detail || "");
++    } else {
++      els.output.value = asText(res);
++      showDetail("");
++    }
++    setMsg("Done.", "ok");
+   } catch (err){
+-    els.output.value = ""; setMsg(err.message || "Request failed.", "bad");
++    els.output.value = ""; showDetail(""); setMsg(err.message || "Request failed.", "bad");
+   }
+   els.run.disabled = false;
+ }
+@@ -1068,6 +1163,345 @@ async function checkApi(){
+   catch (e){ chip.textContent = "API: offline"; }
+ }
+ 
++/* ---------- detail panel (key schedules, block tables, pipeline log) ---------- */
++function showDetail(text){
++  const box = $("tool-detail");
++  if (!box) return;
++  box.textContent = text || "";
++  box.hidden = !text;
++}
++
++/* ---------- S-DES ---------- */
++function fmtSdesKey(k){
++  const rows = [`key (binary):  ${k.key}`,
++                `key (decimal): ${k.key_decimal}`,
++                `P10: ${k.p10}  ->  C0: ${k.left0}   D0: ${k.right0}`];
++  k.rounds.forEach(r => rows.push(`round ${r.round}: LS-${r.shift}  C: ${r.left}  D: ${r.right}  ->  K${r.round}: ${r.key}`));
++  rows.push("", `K1 = ${k.k1}`, `K2 = ${k.k2}`, "", "Paste the key into the Key field, then Encrypt or Decrypt.");
++  return { output: k.key, detail: rows.join("\n") };
++}
++
++function fmtSdesEncrypt(r){
++  const rows = [`key: ${r.key}   K1: ${r.k1}   K2: ${r.k2}`, ""];
++  if (r.mode === "binary"){
++    rows.push(`plaintext  (binary): ${r.blocks[0].plain_bits}`);
++    rows.push(`ciphertext (binary): ${r.ciphertext}`);
++    rows.push(`ciphertext (hex):    ${r.ciphertext_hex}`);
++  } else {
++    r.blocks.forEach((b, i) => rows.push(`block ${i + 1}: ${b.plain_bits} -> ${b.cipher_bits}   (hex ${b.cipher_hex})`));
++    rows.push("", `ciphertext (base64): ${r.ciphertext}`);
++    rows.push(`ciphertext (hex):    ${r.ciphertext_hex}`);
++  }
++  return { output: r.ciphertext, detail: rows.join("\n") };
++}
++
++function fmtSdesDecrypt(r){
++  const rows = [`key: ${r.key}   K1: ${r.k1}   K2: ${r.k2}`, ""];
++  if (r.mode === "binary"){
++    rows.push(`ciphertext (binary): ${r.blocks[0].cipher_bits}`);
++    rows.push(`plaintext  (binary): ${r.plaintext}`);
++    rows.push(`plaintext  (text):   ${r.plaintext_text}`);
++  } else {
++    r.blocks.forEach((b, i) => rows.push(`block ${i + 1}: ${b.cipher_bits} -> ${b.plain_bits}`));
++    rows.push("", `plaintext: ${r.plaintext}`);
++  }
++  return { output: r.plaintext, detail: rows.join("\n") };
++}
++
++/* ---------- DES key schedule ---------- */
++function fmtDesSchedule(r){
++  const rows = [`key (hex):   ${r.key_hex}`,
++                `key (bytes): ${r.key_bytes.join(" ")}`,
++                "",
++                `PC-1: ${r.pc1}`,
++                `C0:   ${r.c0}`,
++                `D0:   ${r.d0}`,
++                ""];
++  r.rounds.forEach(x => {
++    rows.push(`round ${x.round < 10 ? " " : ""}${x.round}: left shift ${x.shift}`);
++    rows.push(`  C: ${x.c}`);
++    rows.push(`  D: ${x.d}`);
++    rows.push(`  K: ${x.subkey}   (PC-2 of C + D)`);
++  });
++  rows.push("", "The 16 round keys are listed in the output box, one per line.");
++  return { output: r.subkeys.map((key, i) => `K${i + 1}: ${key}`).join("\n"), detail: rows.join("\n") };
++}
++
++/* ---------- Diffie-Hellman ---------- */
++function fmtDhParameters(r){
++  return { output: `p = ${r.p}\ng = ${r.g}`,
++    detail: `${r.bits}-bit prime p with generator g = ${r.g}.\nPaste p and g into the Public key step, or run the two-party demo to see a whole exchange.` };
++}
++
++function fmtDhPublic(r){
++  return { output: `private key = ${r.private_key}\npublic key  = ${r.public_key}`,
++    detail: [`public key = g^private mod p = ${r.g}^${r.private_key} mod ${r.p} = ${r.public_key}`,
++             "Send the public key to the other side and keep the private key here."].join("\n") };
++}
++
++function fmtDhSecret(r){
++  return { output: `shared secret = ${r.shared_secret}`,
++    detail: [`shared secret = (their public key)^private mod p = ${r.peer_public_key}^${r.private_key} mod ${r.p} = ${r.shared_secret}`,
++             "The other side reaches the same number with your public key and their private key."].join("\n") };
++}
++
++function fmtDhExchange(r){
++  return { output: `shared secret = ${r.alice_secret}`,
++    detail: [`p = ${r.p}   g = ${r.g}   (${r.bits}-bit prime)`, "",
++             `Alice: private ${r.alice_private}  ->  public g^private mod p = ${r.alice_public}`,
++             `Bob:   private ${r.bob_private}  ->  public g^private mod p = ${r.bob_public}`, "",
++             `Alice computes ${r.bob_public}^${r.alice_private} mod ${r.p} = ${r.alice_secret}`,
++             `Bob   computes ${r.alice_public}^${r.bob_private} mod ${r.p} = ${r.bob_secret}`, "",
++             r.secrets_match ? "Both secrets match: the shared key is established." : "The secrets do not match."].join("\n") };
++}
++
++/* ---------- DSS ---------- */
++function fmtDssParams(r){
++  return { output: `p = ${r.p}\nq = ${r.q}\ng = ${r.g}`,
++    detail: [`q is a ${r.q_bits}-bit prime, p is a ${r.p_bits}-bit prime with q dividing p-1, and g has order q.`,
++             "Paste p, q and g into the Key pair step."].join("\n") };
++}
++
++function fmtDssKeygen(r){
++  return { output: `x (private) = ${r.x}\ny (public)  = ${r.y}`,
++    detail: [`p = ${r.p}`, `q = ${r.q}`, `g = ${r.g}`, `x = ${r.x}`, `y = g^x mod p = ${r.y}`, "",
++             "Sign with p, q, g and x. Verify with p, q, g and y."].join("\n") };
++}
++
++function fmtDssSign(r){
++  return { output: `r = ${r.r}\ns = ${r.s}`,
++    detail: [`message: ${r.message}`,
++             `SHA-1:   ${r.hash_hex}`,
++             `hash mod q = ${r.hash}`,
++             `random k = ${r.k}`,
++             `r = (g^k mod p) mod q = ${r.r}`,
++             `s = k^-1 (H(m) + x*r) mod q = ${r.s}`, "",
++             "Send the message with r and s; anyone holding y can check it."].join("\n") };
++}
++
++function fmtDssVerify(r){
++  if (r.reason) return { output: "signature NOT valid", detail: r.reason };
++  const rows = [r.valid ? "v == r, so the signature is valid." : "v != r, so the message or the signature changed.",
++                `hash mod q = ${r.hash}`, `w = s^-1 mod q = ${r.w}`,
++                `u1 = ${r.u1}`, `u2 = ${r.u2}`, `v = ${r.v}`, `r = ${r.r}`];
++  return { output: r.valid ? "signature valid" : "signature NOT valid", detail: rows.join("\n") };
++}
++
++/* ---------- RSA key generation screen ---------- */
++const RSA_KEYGEN_FIELDS = [
++  ["p", "p (first prime)"],
++  ["q", "q (second prime)"],
++  ["n", "n = p * q"],
++  ["phi", "phi(n) = (p-1)(q-1)"],
++  ["e", "e (public exponent)"],
++  ["d", "d (private exponent)"],
++];
++
++function renderRsaKeygenUI(){
++  els.params.innerHTML = "";
++  els.params.style.display = "";
++
++  // One row with the key size picker, then the six values as normal param cells.
++  const row = document.createElement("div");
++  row.className = "param-full";
++  const bits = document.createElement("select");
++  bits.id = "rsa-keygen-bits";
++  [[64, "64-bit (instant)"], [128, "128-bit"], [256, "256-bit"], [512, "512-bit"], [1024, "1024-bit (slow)"]]
++    .forEach(([value, label]) => {
++      const option = document.createElement("option");
++      option.value = value; option.textContent = label;
++      if (value === 128) option.selected = true;
++      bits.appendChild(option);
++    });
++  const note = document.createElement("span");
++  note.className = "pipe-note";
++  note.textContent = "Bigger keys take longer; 128-bit is the demo default.";
++  row.append(bits, note);
++  els.params.appendChild(row);
++
++  RSA_KEYGEN_FIELDS.forEach(([id, label]) => {
++    const wrap = document.createElement("div");
++    wrap.className = "param";
++    const lab = document.createElement("label");
++    lab.textContent = label;
++    lab.htmlFor = "rsa-keygen-" + id;
++    const field = document.createElement("textarea");
++    field.id = "rsa-keygen-" + id;
++    field.readOnly = true;
++    field.rows = 2;
++    field.placeholder = "run Generate keys";
++    wrap.append(lab, field);
++    els.params.appendChild(wrap);
++  });
++}
++
++async function runRsaKeygen(){
++  const picker = $("rsa-keygen-bits");
++  const bits = parseInt(picker ? picker.value : "128", 10);
++  els.run.disabled = true; setMsg("Generating keys…");
++  try {
++    const k = await T.encryption.rsaGenerateKeys(bits);
++    RSA_KEYGEN_FIELDS.forEach(([id]) => {
++      const field = $("rsa-keygen-" + id);
++      if (field) field.value = k[id] != null ? String(k[id]) : "";
++    });
++    els.output.value = RSA_KEYGEN_FIELDS.map(([id, label]) => `${label}: ${k[id]}`).join("\n");
++    showDetail([`n = p * q = ${k.n}`,
++                `phi(n) = (p-1)(q-1) = ${k.phi}`,
++                `e = ${k.e} is coprime with phi(n)`,
++                `d = e^-1 mod phi(n) = ${k.d}`,
++                "",
++                "Encrypt with (e, n) in the RSA tool; decrypt with (d, n)."].join("\n"));
++    setMsg("Key pair generated.", "ok");
++  } catch (err){ setMsg(err.message || "Key generation failed.", "bad"); }
++  els.run.disabled = false;
++}
++
++/* ---------- pipeline builder ---------- */
++let PIPE_ALGORITHMS = null;
++
++async function loadPipelineAlgorithms(){
++  if (PIPE_ALGORITHMS) return PIPE_ALGORITHMS;
++  const res = await T.pipeline.algorithms();
++  PIPE_ALGORITHMS = res.algorithms || [];
++  return PIPE_ALGORITHMS;
++}
++
++function pipeStepFor(algorithm){
++  const def = (PIPE_ALGORITHMS || []).find(a => a.id === algorithm);
++  const params = {};
++  if (def) (def.params || []).forEach(p => { params[p.id] = ""; });
++  return { algorithm, params };
++}
++
++function pipeButton(label, onClick){
++  const button = document.createElement("button");
++  button.type = "button";
++  button.className = "btn btn-ghost btn-sm";
++  button.textContent = label;
++  button.addEventListener("click", onClick);
++  return button;
++}
++
++async function renderPipelineUI(){
++  els.params.innerHTML = "";
++  els.params.style.display = "";
++  const container = document.createElement("div");
++  container.className = "param-full pipe-builder";
++  els.params.appendChild(container);
++
++  let algorithms;
++  try { algorithms = await loadPipelineAlgorithms(); }
++  catch (err){
++    const fail = document.createElement("p");
++    fail.className = "tool-msg bad";
++    fail.textContent = "Could not load the pipeline steps: " + (err.message || "request failed");
++    container.appendChild(fail);
++    return;
++  }
++  if (!state.pipe) state.pipe = [];
++
++  const toolbar = document.createElement("div");
++  toolbar.className = "pipe-toolbar";
++  const picker = document.createElement("select");
++  picker.id = "pipe-picker";
++  algorithms.forEach(a => {
++    const option = document.createElement("option");
++    option.value = a.id; option.textContent = a.name;
++    picker.appendChild(option);
++  });
++  toolbar.append(picker,
++    pipeButton("+ Add step", () => { state.pipe.push(pipeStepFor(picker.value)); renderPipelineUI(); }),
++    pipeButton("Load DES -> SHA-1 example", () => {
++      state.pipe = [pipeStepFor("des_encrypt"), pipeStepFor("sha1")];
++      state.pipe[0].params.key = "K1K1K1K1";
++      els.input.value = "Hello Lab";
++      renderPipelineUI();
++    }),
++    pipeButton("Clear steps", () => { state.pipe = []; renderPipelineUI(); }));
++  container.appendChild(toolbar);
++
++  const list = document.createElement("div");
++  list.className = "pipe-steps";
++  if (!state.pipe.length){
++    const empty = document.createElement("div");
++    empty.className = "pipe-empty";
++    empty.textContent = "No steps yet. Pick an algorithm above and add it, or load the DES -> SHA-1 example.";
++    list.appendChild(empty);
++  }
++  state.pipe.forEach((step, index) => {
++    const def = algorithms.find(a => a.id === step.algorithm) || { name: step.algorithm, params: [], summary: "" };
++    const card = document.createElement("div");
++    card.className = "pipe-step";
++    const head = document.createElement("div");
++    head.className = "pipe-step-head";
++    const number = document.createElement("span");
++    number.className = "pipe-num";
++    number.textContent = String(index + 1);
++    const title = document.createElement("strong");
++    title.textContent = def.name;
++    head.append(number, title,
++      pipeButton("Remove", () => { state.pipe.splice(index, 1); renderPipelineUI(); }));
++    const summary = document.createElement("p");
++    summary.textContent = def.summary || "";
++    card.append(head, summary);
++
++    if ((def.params || []).length){
++      const grid = document.createElement("div");
++      grid.className = "pipe-params";
++      def.params.forEach(p => {
++        const wrap = document.createElement("div");
++        const lab = document.createElement("label");
++        lab.textContent = p.label || p.id;
++        const input = document.createElement("input");
++        input.type = "text";
++        input.value = step.params[p.id] != null ? step.params[p.id] : "";
++        input.placeholder = p.placeholder || "";
++        input.addEventListener("input", () => { step.params[p.id] = input.value; });
++        wrap.append(lab, input);
++        grid.appendChild(wrap);
++      });
++      card.appendChild(grid);
++    }
++    list.appendChild(card);
++  });
++  container.appendChild(list);
++}
++
++async function runPipeline(){
++  if (!state.pipe || !state.pipe.length){ setMsg("Add at least one step first.", "bad"); return; }
++  const input = els.input.value;
++  if (!input){ setMsg("Enter some input first.", "bad"); return; }
++  els.run.disabled = true; setMsg("Running the pipeline…");
++  try {
++    const res = await T.pipeline.run(input, state.pipe.map(s => ({ algorithm: s.algorithm, params: s.params })));
++    els.output.value = res.output;
++    const rows = [];
++    res.stages.forEach(st => {
++      rows.push(`stage ${st.stage}  ${st.name}`);
++      rows.push(`  input    : ${st.input}`);
++      rows.push(`  output   : ${st.output}`);
++      const meta = Object.keys(st.metadata || {});
++      if (meta.length) rows.push(`  metadata : ${meta.map(key => key + "=" + st.metadata[key]).join("   ")}`);
++      rows.push("");
++    });
++    const named = Object.keys(res.outputs || {});
++    if (named.length) rows.push("result: {" + named.map(key => key + ": " + JSON.stringify(res.outputs[key])).join(", ") + "}");
++    showDetail(rows.join("\n"));
++    setMsg(`Pipeline finished: ${res.stages.length} stage${res.stages.length === 1 ? "" : "s"}.`, "ok");
++  } catch (err){
++    els.output.value = "";
++    setMsg(err.message || "Pipeline failed.", "bad");
++  }
++  els.run.disabled = false;
++}
++
++function renderCustomMeta(endpoint, runLabel, inputLabel){
++  els.endpoint.textContent = "POST " + endpoint;
++  els.run.textContent = runLabel;
++  if (inputLabel) $("input-label").textContent = inputLabel;
++}
++
+ buildList();
+ selectTool(location.hash.slice(1));
+ window.addEventListener("hashchange", () => selectTool(location.hash.slice(1)));
+diff --git a/platforms/crypto/public/tools.html b/platforms/crypto/public/tools.html
+index 6b03465..707fad1 100644
+--- a/platforms/crypto/public/tools.html
++++ b/platforms/crypto/public/tools.html
+@@ -47,6 +47,8 @@
+ 
+     <div class="params" id="params"></div>
+ 
++    <div class="tool-detail" id="tool-detail" hidden></div>
++
+     <div class="tool-actions">
+       <button class="btn btn-primary" id="run-btn">Run</button>
+       <button class="btn btn-ghost" id="use-btn" title="Copy the output into the input box">Output → Input</button>
+@@ -79,7 +81,13 @@
+   </main>
+ </div>
+ 
+-<script>window.CRYPTO_API_BASE = window.location.origin + "/crypto";</script>
++<script>
++/* Deployed, the crypto app is mounted at /crypto; served on its own (python app.py)
++   the API sits at /api on the same origin. api.js falls back the same way. */
++window.CRYPTO_API_BASE = window.location.pathname.startsWith("/crypto")
++  ? window.location.origin + "/crypto"
++  : window.location.origin;
++</script>
+ <script src="js/api.js"></script>
+ <script src="js/tools.js"></script>
+ <script src="js/tools-fx.js"></script>
+diff --git a/platforms/crypto/scripts/README.md b/platforms/crypto/scripts/README.md
+index d5ace62..114a0b3 100644
+--- a/platforms/crypto/scripts/README.md
++++ b/platforms/crypto/scripts/README.md
+@@ -12,15 +12,17 @@ consumed by a front-end web app.
+ | Basics | Symmetric vs asymmetric cryptosystems | Yes | N/A (concept only) |
+ | Basics | Stream cipher / One-Time Pad | Yes (mentioned, no algorithm detail) | Not practical from slides alone; OTP requires a truly random key as long as the message, so it isn't a "cracking/implementing" exercise - noted only |
+ | Basics | Block cipher concept | Yes | N/A (concept, covered by DES/AES) |
+-| Symmetric | DES (full 16-round, key schedule, Feistel, S-boxes) | Yes (detailed) | Yes - manual, `des_core.py` |
+-| Symmetric | S-DES (simplified 2-round teaching cipher) | Yes (detailed, separate PDF/notebooks) | Not exposed as its own endpoint (full DES supersedes it); logic is present in the uploaded notebooks and mirrored by `des_core.py`'s structure |
++| Symmetric | DES (full 16-round, key schedule, Feistel, S-boxes) | Yes (detailed) | Yes - manual, `des_core.py`; the key schedule (PC-1, 16 shifts, PC-2) is exposed at `/api/encryption/des/key-schedule` |
++| Symmetric | S-DES (simplified 2-round teaching cipher) | Yes (detailed, separate PDF/notebooks) | Yes - manual, `sdes_core.py`; `/api/encryption/sdes`, `/api/decryption/sdes` and `/api/encryption/sdes/keygen`. Verified against the published S-DES test vectors |
+ | Symmetric | IDEA, RC6 (named in a diagram only) | Yes (named only, no algorithm detail given) | Not implemented - no detail was given in the slides to implement correctly; noted here per the "identify but don't silently omit" instruction |
+ | Symmetric | AES | Requested explicitly (not detailed in slides) | Yes - manual, `aes_core.py` (AES-128, ECB+PKCS7) |
+ | Symmetric | 3DES / Triple DES | Requested explicitly | Yes - built on `des_core.py` (EDE2/EDE3) |
+ | Symmetric | XOR cipher | Requested explicitly | Yes - manual, `stream_core.py` |
+ | Symmetric | RC4 | Requested explicitly | Yes - manual, `stream_core.py` |
+-| Asymmetric | RSA (key generation, encryption, decryption) | Yes (detailed, worked example) | Yes - manual, `rsa_core.py` |
+-| Asymmetric | Diffie-Hellman key exchange | Yes (detailed, worked example) | Not exposed as an encrypt/decrypt endpoint since DH is a *key exchange*, not a cipher - it has no ciphertext to produce. The slides' own worked example (p=23, g=9, private a/b) is pure modular exponentiation and can be added as a `/api/dh/exchange` endpoint if the front end needs it; flagged here rather than silently dropped. |
++| Asymmetric | RSA (key generation, encryption, decryption) | Yes (detailed, worked example) | Yes - manual, `rsa_core.py`; `/api/encryption/rsa/generate-keys` returns p, q, n, phi(n), e and d |
++| Asymmetric | Diffie-Hellman key exchange | Yes (detailed, worked example) | Yes - manual, `dh_core.py`; `/api/keyexchange/dh/parameters`, `/public-key`, `/shared-secret` and a two-party `/exchange`. Demo-sized primes (8-64 bits) |
++| Asymmetric | Digital Signature Standard (DSS/DSA sign and verify) | Yes | Yes - manual, `dss_core.py`; `/api/signature/dss/parameters`, `/keygen`, `/sign`, `/verify`. Simplified parameters: 16-bit q over a 32-bit p |
++| Composition | Pipeline mode (chain several algorithms in one run) | Requested explicitly | Yes - `pipeline_core.py`; `GET /api/pipeline/algorithms` and `POST /api/pipeline/run`. Each step takes the standard payload (data + key/context metadata) and returns the next one; every stage is logged |
+ | Hashing | Hash function concept, use cases | Yes | N/A (concept) |
+ | Hashing | MD5 (full algorithm: padding, buffers, 4 rounds of 16 steps) | Yes (detailed) | Yes - manual, `md5_core.py` |
+ | Hashing | SHA-1 | Requested explicitly (slides mention it by name only) | Yes - manual, `sha1_core.py` |
+@@ -63,7 +65,11 @@ API/
+ ├── hashing.py           # md5/sha1/sha256 (manual) + bcrypt (library)
+ ├── crack.py             # John the Ripper / Hashcat subprocess wrappers
+ ├── hashescom.py          # Hashes.com API integration (crowd-sourced "already cracked" lookup)
+-├── des_core.py          # manual DES (verified against FIPS 46-3 test vector)
++├── des_core.py          # manual DES (verified against FIPS 46-3 test vector) + key schedule
++├── sdes_core.py         # manual S-DES (verified against the published S-DES vectors)
++├── dh_core.py           # manual Diffie-Hellman (primes, generators, public keys, shared secret)
++├── dss_core.py          # manual DSS/DSA signatures (uses the dh_core number theory)
++├── pipeline_core.py     # pipeline engine: PipelineStep base class, step registry, stage log
+ ├── aes_core.py           # manual AES-128 (verified against FIPS-197 test vector)
+ ├── stream_core.py        # manual XOR and RC4
+ ├── rsa_core.py           # manual RSA (prime gen, key gen, modpow)
+@@ -150,7 +156,11 @@ internally to the bytes each algorithm needs.
+ | POST | `/api/decryption/3des` | same shape |
+ | POST | `/api/encryption/aes` | `{"data": "hi", "key": "0123456789abcdef"}` |
+ | POST | `/api/decryption/aes` | `{"data": "<base64>", "key": "0123456789abcdef"}` |
+-| POST | `/api/encryption/rsa/generate-keys` | `{"bits": 512}` -> `{"n": ..., "e": ..., "d": ...}` |
++| POST | `/api/encryption/des/key-schedule` | `{"key": "12345678"}` -> PC-1, C0/D0, the 16 shifts and the 16 round keys |
++| POST | `/api/encryption/sdes` | `{"data": "01110010", "key": "1010000010"}` -> 8-bit block; text input is encrypted block by block |
++| POST | `/api/decryption/sdes` | `{"data": "01110111", "key": "1010000010"}` |
++| POST | `/api/encryption/sdes/keygen` | `{}` (random key) or `{"key": "1010000010"}` -> key, P10, C0/D0, K1, K2 |
++| POST | `/api/encryption/rsa/generate-keys` | `{"bits": 512}` -> `{"p": ..., "q": ..., "n": ..., "phi": ..., "e": ..., "d": ...}` |
+ | POST | `/api/encryption/rsa` | `{"data": "hi", "e": ..., "n": ...}` |
+ | POST | `/api/decryption/rsa` | `{"data": "<int string>", "d": ..., "n": ...}` |
+ 
+@@ -168,6 +178,35 @@ convenience, not a secure key-derivation function.
+ | POST | `/api/hashing/bcrypt` | `{"data": "hi", "rounds": 12}` |
+ | POST | `/api/hashing/bcrypt/verify` | `{"data": "hi", "hash": "$2b$..."}` |
+ 
++### Diffie-Hellman key exchange
++
++| Method | Endpoint | Body |
++|---|---|---|
++| POST | `/api/keyexchange/dh/parameters` | `{"bits": 16}` -> `{"p": ..., "g": ..., "bits": ...}` |
++| POST | `/api/keyexchange/dh/public-key` | `{"p": ..., "g": ..., "private_key": 6}` -> public key (a random private key is generated when it is omitted) |
++| POST | `/api/keyexchange/dh/shared-secret` | `{"p": ..., "private_key": 6, "peer_public_key": ...}` |
++| POST | `/api/keyexchange/dh/exchange` | `{"bits": 16}` -> both key pairs and both secrets, with `secrets_match` |
++
++### DSS signatures
++
++| Method | Endpoint | Body |
++|---|---|---|
++| POST | `/api/signature/dss/parameters` | `{"q_bits": 16, "p_bits": 32}` -> `{"p": ..., "q": ..., "g": ...}` |
++| POST | `/api/signature/dss/keygen` | `{"p": ..., "q": ..., "g": ...}` (omit them to generate) -> `{"x": ..., "y": ...}` |
++| POST | `/api/signature/dss/sign` | `{"data": "Hello Lab", "p": ..., "q": ..., "g": ..., "x": ...}` -> `{"r": ..., "s": ...}` |
++| POST | `/api/signature/dss/verify` | `{"data": "Hello Lab", "p": ..., "q": ..., "g": ..., "y": ..., "r": ..., "s": ...}` -> `{"valid": true}` |
++
++### Pipeline
++
++| Method | Endpoint | Body |
++|---|---|---|
++| GET | `/api/pipeline/algorithms` | every step id, name and its parameters |
++| POST | `/api/pipeline/run` | `{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}` |
++
++The pipeline returns `output` (the last step's data), `outputs` (the named
++values, e.g. `{"ciphertext": ..., "digest": ...}`) and `stages` (input,
++output and metadata for every step).
++
+ ### Cracking
+ 
+ | Method | Endpoint | Body |
+@@ -191,6 +230,14 @@ curl -X POST http://localhost:5000/api/encryption/rsa/generate-keys \
+   -H "Content-Type: application/json" \
+   -d '{"bits": 512}'
+ 
++curl -X POST http://localhost:5000/api/encryption/sdes \
++  -H "Content-Type: application/json" \
++  -d '{"data": "01110010", "key": "1010000010"}'
++
++curl -X POST http://localhost:5000/api/pipeline/run \
++  -H "Content-Type: application/json" \
++  -d '{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}'
++
+ curl -X POST http://localhost:5000/api/crack/john \
+   -H "Content-Type: application/json" \
+   -d '{"hash": "5d41402abc4b2a76b9719d911017c592", "hash_type": "md5"}'
+@@ -212,5 +259,8 @@ curl -X POST http://localhost:5000/api/crack/john \
+ - The manual RSA here generates small (demo-sized) keys by default and is
+   not constant-time - do not use it for real secrets. Use 2048+ bit keys
+   and a vetted library (e.g. `cryptography`) for production RSA.
++- S-DES has 1024 possible keys and DSS runs here on a 16-bit q, so both
++  are classroom-sized: they show the structure of the real algorithms, not
++  their security. Real DSS uses a 160+ bit q and 1024+ bit p.
+ - `crack.py` never builds shell command strings; it only calls
+   `subprocess.run([...])` with explicit argument lists.
+diff --git a/platforms/crypto/scripts/app.py b/platforms/crypto/scripts/app.py
+index b8a5d6c..6d88d0d 100644
+--- a/platforms/crypto/scripts/app.py
++++ b/platforms/crypto/scripts/app.py
+@@ -26,6 +26,11 @@ import crack
+ import hashescom
+ import auth
+ import database
++import des_core
++import sdes_core
++import dh_core
++import dss_core
++import pipeline_core
+ from rsa_core import rsa_encrypt_int, rsa_decrypt_int
+ 
+ HOST = "127.0.0.1"
+@@ -162,6 +167,18 @@ def require(data, *fields):
+         raise ValueError(f"Missing required field(s): {', '.join(missing)}")
+ 
+ 
++def to_int(value, label):
++    """Turn a form value into a whole number, with a readable error."""
++    try:
++        return int(str(value).strip())
++    except (TypeError, ValueError):
++        raise ValueError(f"{label} must be a whole number.")
++
++
++def as_int(data, name, label=None):
++    return to_int(data.get(name, ""), label or name)
++
++
+ @app.errorhandler(RequestEntityTooLarge)
+ def file_too_large(e):
+     if request.path.startswith("/api/auth/"):
+@@ -294,6 +311,27 @@ def des_encrypt_route():
+         return err(str(e))
+ 
+ 
++@app.route("/api/encryption/des/key-schedule", methods=["POST"])
++def des_key_schedule_route():
++    data = get_json()
++    try:
++        require(data, "key")
++        key8 = encryption._normalize_key(data["key"], 8)
++        schedule = des_core.key_schedule(des_core._bytes_to_bits(key8))
++    except ValueError as e:
++        return err(str(e))
++    return ok({
++        "key_hex": key8.hex(),
++        "key_bytes": list(key8),
++        "key_bits": schedule["key"],
++        "pc1": schedule["pc1"],
++        "c0": schedule["c0"],
++        "d0": schedule["d0"],
++        "rounds": schedule["rounds"],
++        "subkeys": schedule["subkeys"],
++    })
++
++
+ @app.route("/api/encryption/3des", methods=["POST"])
+ def triple_des_encrypt_route():
+     data = get_json()
+@@ -305,6 +343,36 @@ def triple_des_encrypt_route():
+         return err(str(e))
+ 
+ 
++@app.route("/api/encryption/sdes/keygen", methods=["POST"])
++def sdes_keygen_route():
++    data = get_json()
++    try:
++        key = str(data.get("key") or "").strip() or sdes_core.generate_key()
++        schedule = sdes_core.key_schedule(sdes_core.normalize_key_bits(key))
++    except ValueError as e:
++        return err(str(e))
++    return ok({
++        "key": schedule["key"],
++        "key_decimal": int(schedule["key"], 2),
++        "p10": schedule["p10"],
++        "left0": schedule["left0"],
++        "right0": schedule["right0"],
++        "k1": schedule["k1"],
++        "k2": schedule["k2"],
++        "rounds": schedule["rounds"],
++    })
++
++
++@app.route("/api/encryption/sdes", methods=["POST"])
++def sdes_encrypt_route():
++    data = get_json()
++    try:
++        require(data, "data", "key")
++        return ok(encryption.sdes_encrypt_detailed(data["data"], data["key"]))
++    except ValueError as e:
++        return err(str(e))
++
++
+ @app.route("/api/encryption/aes", methods=["POST"])
+ def aes_encrypt_route():
+     data = get_json()
+@@ -323,7 +391,15 @@ def rsa_generate_keys_route():
+         return err("bits must be an even number between 64 and 2048 (demo-sized).")
+     keys = encryption.rsa_generate_keys(bits)
+     # strings, not numbers: JSON numbers this large lose precision in JavaScript
+-    return ok({"n": str(keys["n"]), "e": str(keys["e"]), "d": str(keys["d"])})
++    return ok({
++        "bits": bits,
++        "p": str(keys["p"]),
++        "q": str(keys["q"]),
++        "n": str(keys["n"]),
++        "phi": str(keys["phi"]),
++        "e": str(keys["e"]),
++        "d": str(keys["d"]),
++    })
+ 
+ 
+ @app.route("/api/encryption/rsa", methods=["POST"])
+@@ -336,6 +412,124 @@ def rsa_encrypt_route():
+         return err(str(e))
+ 
+ 
++# -------------------------------------------------- DIFFIE-HELLMAN (KEY EXCHANGE)
++@app.route("/api/keyexchange/dh/parameters", methods=["POST"])
++def dh_parameters_route():
++    data = get_json()
++    try:
++        bits = to_int(data.get("bits", 16), "bits")
++        return ok(dh_core.generate_parameters(bits))
++    except ValueError as e:
++        return err(str(e))
++
++
++@app.route("/api/keyexchange/dh/public-key", methods=["POST"])
++def dh_public_key_route():
++    data = get_json()
++    try:
++        require(data, "p", "g")
++        p = as_int(data, "p", "p")
++        g = as_int(data, "g", "g")
++        private = str(data.get("private_key") or "").strip()
++        private = as_int(data, "private_key", "private key") if private else dh_core.random_private_key(p)
++        return ok({
++            "p": p,
++            "g": g,
++            "private_key": private,
++            "public_key": dh_core.public_key(g, private, p),
++        })
++    except ValueError as e:
++        return err(str(e))
++
++
++@app.route("/api/keyexchange/dh/shared-secret", methods=["POST"])
++def dh_shared_secret_route():
++    data = get_json()
++    try:
++        require(data, "p", "private_key", "peer_public_key")
++        p = as_int(data, "p", "p")
++        private = as_int(data, "private_key", "private key")
++        peer_public = as_int(data, "peer_public_key", "the other side's public key")
++        return ok({
++            "p": p,
++            "private_key": private,
++            "peer_public_key": peer_public,
++            "shared_secret": dh_core.shared_secret(peer_public, private, p),
++        })
++    except ValueError as e:
++        return err(str(e))
++
++
++@app.route("/api/keyexchange/dh/exchange", methods=["POST"])
++def dh_exchange_route():
++    """Both sides in one call: parameters, two key pairs and both secrets."""
++    data = get_json()
++    try:
++        bits = to_int(data.get("bits", 16), "bits")
++        return ok(dh_core.exchange(bits))
++    except ValueError as e:
++        return err(str(e))
++
++
++# --------------------------------------------------------------- DSS SIGNATURES
++@app.route("/api/signature/dss/parameters", methods=["POST"])
++def dss_parameters_route():
++    data = get_json()
++    try:
++        q_bits = to_int(data.get("q_bits", dss_core.DEFAULT_Q_BITS), "q_bits")
++        p_bits = to_int(data.get("p_bits", dss_core.DEFAULT_P_BITS), "p_bits")
++        return ok(dss_core.generate_parameters(q_bits, p_bits))
++    except ValueError as e:
++        return err(str(e))
++
++
++@app.route("/api/signature/dss/keygen", methods=["POST"])
++def dss_keygen_route():
++    data = get_json()
++    try:
++        if str(data.get("p") or "").strip():
++            p = as_int(data, "p", "p")
++            q = as_int(data, "q", "q")
++            g = as_int(data, "g", "g")
++            params = {"p": p, "q": q, "g": g}
++        else:
++            params = dss_core.generate_parameters()
++        keys = dss_core.generate_keypair(params["p"], params["q"], params["g"])
++        return ok({**params, "x": keys["x"], "y": keys["y"]})
++    except ValueError as e:
++        return err(str(e))
++
++
++@app.route("/api/signature/dss/sign", methods=["POST"])
++def dss_sign_route():
++    data = get_json()
++    try:
++        require(data, "data", "p", "q", "g", "x")
++        p = as_int(data, "p", "p")
++        q = as_int(data, "q", "q")
++        g = as_int(data, "g", "g")
++        x = as_int(data, "x", "private key x")
++        return ok(dss_core.sign(data["data"], p, q, g, x))
++    except ValueError as e:
++        return err(str(e))
++
++
++@app.route("/api/signature/dss/verify", methods=["POST"])
++def dss_verify_route():
++    data = get_json()
++    try:
++        require(data, "data", "p", "q", "g", "y", "r", "s")
++        p = as_int(data, "p", "p")
++        q = as_int(data, "q", "q")
++        g = as_int(data, "g", "g")
++        y = as_int(data, "y", "public key y")
++        r = as_int(data, "r", "r")
++        s = as_int(data, "s", "s")
++        return ok(dss_core.verify(data["data"], p, q, g, y, r, s))
++    except ValueError as e:
++        return err(str(e))
++
++
+ # -------------------------------------------------------------- DECRYPTION
+ @app.route("/api/decryption/xor", methods=["POST"])
+ def xor_decrypt_route():
+@@ -378,6 +572,16 @@ def triple_des_decrypt_route():
+         return err("Invalid key(s) or malformed ciphertext.")
+ 
+ 
++@app.route("/api/decryption/sdes", methods=["POST"])
++def sdes_decrypt_route():
++    data = get_json()
++    try:
++        require(data, "data", "key")
++        return ok(decryption.sdes_decrypt_detailed(data["data"], data["key"]))
++    except (ValueError, binascii.Error):
++        return err("Invalid S-DES key or malformed ciphertext.")
++
++
+ @app.route("/api/decryption/aes", methods=["POST"])
+ def aes_decrypt_route():
+     data = get_json()
+@@ -519,6 +723,23 @@ def hashescom_identify_route():
+         return err(str(e))
+ 
+ 
++# ------------------------------------------------------------------ PIPELINE
++@app.route("/api/pipeline/algorithms", methods=["GET", "POST"])
++def pipeline_algorithms_route():
++    return ok({"algorithms": pipeline_core.describe_steps(),
++               "max_stages": pipeline_core.MAX_STAGES})
++
++
++@app.route("/api/pipeline/run", methods=["POST"])
++def pipeline_run_route():
++    data = get_json()
++    try:
++        steps = data.get("steps")
++        return ok(pipeline_core.run_pipeline(steps, data.get("input", "")))
++    except ValueError as e:
++        return err(str(e))
++
++
+ # ---------------------------------------------------- FILE ENCRYPT / DECRYPT
+ @app.route("/api/file/transform", methods=["POST"])
+ def file_transform_route():
+diff --git a/platforms/crypto/scripts/decryption.py b/platforms/crypto/scripts/decryption.py
+index 3520611..c2129ae 100644
+--- a/platforms/crypto/scripts/decryption.py
++++ b/platforms/crypto/scripts/decryption.py
+@@ -9,6 +9,7 @@ from des_core import des_decrypt_bytes
+ from aes_core import aes_decrypt_bytes
+ from rsa_core import rsa_decrypt_int, int_to_text
+ from encryption import _normalize_key
++import sdes_core
+ 
+ 
+ def _unb64(data: str) -> bytes:
+@@ -90,6 +91,50 @@ def triple_des_decrypt(data_b64: str, key1: str, key2: str, key3: str = None) ->
+     return bytes(step3).decode("utf-8", errors="replace")
+ 
+ 
++def sdes_decrypt_detailed(data: str, key: str) -> dict:
++    """Reverse of encryption.sdes_encrypt_detailed, block by block."""
++    key_bits = sdes_core.normalize_key_bits(key)
++    schedule = sdes_core.key_schedule(key_bits)
++    text = (data or "").strip()
++
++    if sdes_core.is_block_bits(text):
++        plain_bits = sdes_core.decrypt_block(text, key_bits)
++        return {
++            "mode": "binary",
++            "key": key_bits,
++            "k1": schedule["k1"],
++            "k2": schedule["k2"],
++            "plaintext": plain_bits,
++            "plaintext_text": chr(int(plain_bits, 2)),
++            "blocks": [{"cipher_bits": text, "plain_bits": plain_bits}],
++        }
++
++    raw = _unb64(data)
++    if not raw:
++        raise ValueError("Enter an 8-bit block or S-DES ciphertext.")
++    blocks = []
++    plain_bytes = bytearray()
++    for byte in raw:
++        cipher_bits = f"{byte:08b}"
++        plain_bits = sdes_core.decrypt_block(cipher_bits, key_bits)
++        plain_bytes.append(int(plain_bits, 2))
++        blocks.append({"cipher_bits": cipher_bits, "plain_bits": plain_bits})
++    return {
++        "mode": "text",
++        "key": key_bits,
++        "k1": schedule["k1"],
++        "k2": schedule["k2"],
++        "plaintext": bytes(plain_bytes).decode("utf-8", errors="replace"),
++        "blocks": blocks,
++    }
++
++
++def sdes_decrypt(data: str, key: str) -> str:
++    """The recovered plaintext as a single string."""
++    result = sdes_decrypt_detailed(data, key)
++    return result["plaintext"]
++
++
+ def aes_decrypt(data_b64: str, key: str) -> str:
+     key16 = _normalize_key(key, 16)
+     raw = aes_decrypt_bytes(_unb64(data_b64), key16)
+diff --git a/platforms/crypto/scripts/des_core.py b/platforms/crypto/scripts/des_core.py
+index 5736928..b46bec1 100644
+--- a/platforms/crypto/scripts/des_core.py
++++ b/platforms/crypto/scripts/des_core.py
+@@ -126,6 +126,42 @@ def generate_subkeys(key_bits_56_input_64: str):
+     return subkeys
+ 
+ 
++def key_schedule(key_bits64: str) -> dict:
++    """Show the whole DES key schedule step by step.
++
++    key_bits64: 64-bit binary string. Returns the PC-1 output, the two 28-bit
++    halves C0 and D0, and for each of the 16 rounds the left shift amount, the
++    shifted C and D halves and the 48-bit subkey produced by PC-2.
++    """
++    if len(key_bits64) != 64 or any(ch not in "01" for ch in key_bits64):
++        raise ValueError("DES key must be 64 bits")
++    key_p = _permute(key_bits64, PC1)
++    left, right = key_p[:28], key_p[28:]
++    rounds = []
++    for index, shift in enumerate(SHIFTS):
++        before = (left, right)
++        left = _left_shift(left, shift)
++        right = _left_shift(right, shift)
++        rounds.append({
++            "round": index + 1,
++            "shift": shift,
++            "c_before": before[0],
++            "d_before": before[1],
++            "c": left,
++            "d": right,
++            "cd": left + right,
++            "subkey": _permute(left + right, PC2),
++        })
++    return {
++        "key": key_bits64,
++        "pc1": key_p,
++        "c0": key_p[:28],
++        "d0": key_p[28:],
++        "rounds": rounds,
++        "subkeys": [entry["subkey"] for entry in rounds],
++    }
++
++
+ def _sbox_substitute(bits48: str) -> str:
+     out = ""
+     for i in range(8):
+diff --git a/platforms/crypto/scripts/dh_core.py b/platforms/crypto/scripts/dh_core.py
+new file mode 100644
+index 0000000..0f8d84d
+--- /dev/null
++++ b/platforms/crypto/scripts/dh_core.py
+@@ -0,0 +1,137 @@
++"""
++Manual (educational) Diffie-Hellman key exchange.
++
++The whole idea in three steps, all modulo a prime p:
++    public key  = g^private mod p
++    shared key  = (peer public key)^private mod p
++Both sides land on the same number, g^(a*b) mod p, without ever sending a
++private key.
++
++The primes here are demo-sized (a few dozen bits) so every number fits on a
++screen. Real deployments use 2048+ bit groups; a small p is brute-forceable
++in seconds, which is exactly what makes it useful for teaching.
++"""
++import random
++
++# Small primes used as the default search space for demo parameters.
++_SMALL_PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
++
++MIN_BITS = 8
++MAX_BITS = 64
++
++
++def is_prime(n: int) -> bool:
++    """Deterministic Miller-Rabin for the sizes used here (n < 2^64)."""
++    if n < 2:
++        return False
++    for prime in _SMALL_PRIMES:
++        if n % prime == 0:
++            return n == prime
++    d = n - 1
++    r = 0
++    while d % 2 == 0:
++        d //= 2
++        r += 1
++    for base in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
++        if base >= n:
++            continue
++        x = pow(base, d, n)
++        if x == 1 or x == n - 1:
++            continue
++        for _ in range(r - 1):
++            x = pow(x, 2, n)
++            if x == n - 1:
++                break
++        else:
++            return False
++    return True
++
++
++def random_prime(bits: int) -> int:
++    """A random odd prime of exactly `bits` bits."""
++    if bits < 2:
++        raise ValueError("prime size must be at least 2 bits")
++    while True:
++        candidate = random.getrandbits(bits) | (1 << (bits - 1)) | 1
++        if is_prime(candidate):
++            return candidate
++
++
++def _prime_factors(n: int) -> list:
++    """Distinct prime factors of n, by trial division (n is demo-sized)."""
++    factors = []
++    divisor = 2
++    while divisor * divisor <= n:
++        if n % divisor == 0:
++            factors.append(divisor)
++            while n % divisor == 0:
++                n //= divisor
++        divisor += 1 if divisor == 2 else 2
++    if n > 1:
++        factors.append(n)
++    return factors
++
++
++def primitive_root(p: int) -> int:
++    """The smallest generator of the multiplicative group modulo p.
++
++    A generator g produces every value 1..p-1 as g^x mod p, which is what
++    makes the shared secret cover the whole group instead of a small subset.
++    """
++    if p <= 3 or not is_prime(p):
++        raise ValueError("p must be a prime greater than 3")
++    factors = _prime_factors(p - 1)
++    for g in range(2, p):
++        if all(pow(g, (p - 1) // factor, p) != 1 for factor in factors):
++            return g
++    raise ValueError("no generator found for this p")
++
++
++def generate_parameters(bits: int = 16) -> dict:
++    """Pick a demo prime p and a generator g."""
++    if bits < MIN_BITS or bits > MAX_BITS:
++        raise ValueError(f"bits must be between {MIN_BITS} and {MAX_BITS} (demo-sized)")
++    p = random_prime(bits)
++    return {"p": p, "g": primitive_root(p), "bits": p.bit_length()}
++
++
++def random_private_key(p: int) -> int:
++    return random.randrange(2, p - 1)
++
++
++def public_key(g: int, private_key: int, p: int) -> int:
++    if not 1 < private_key < p:
++        raise ValueError("private key must be between 2 and p-2")
++    return pow(g, private_key, p)
++
++
++def shared_secret(peer_public_key: int, private_key: int, p: int) -> int:
++    if not 1 < peer_public_key < p:
++        raise ValueError("the other side's public key must be between 2 and p-2")
++    if not 1 < private_key < p:
++        raise ValueError("private key must be between 2 and p-2")
++    return pow(peer_public_key, private_key, p)
++
++
++def exchange(bits: int = 16) -> dict:
++    """A full two-party run: parameters, both key pairs and both secrets."""
++    params = generate_parameters(bits)
++    p, g = params["p"], params["g"]
++    alice_private = random_private_key(p)
++    bob_private = random_private_key(p)
++    alice_public = public_key(g, alice_private, p)
++    bob_public = public_key(g, bob_private, p)
++    alice_secret = shared_secret(bob_public, alice_private, p)
++    bob_secret = shared_secret(alice_public, bob_private, p)
++    return {
++        "p": p,
++        "g": g,
++        "bits": params["bits"],
++        "alice_private": alice_private,
++        "alice_public": alice_public,
++        "bob_private": bob_private,
++        "bob_public": bob_public,
++        "alice_secret": alice_secret,
++        "bob_secret": bob_secret,
++        "secrets_match": alice_secret == bob_secret,
++    }
+diff --git a/platforms/crypto/scripts/dss_core.py b/platforms/crypto/scripts/dss_core.py
+new file mode 100644
+index 0000000..db3ba7f
+--- /dev/null
++++ b/platforms/crypto/scripts/dss_core.py
+@@ -0,0 +1,103 @@
++"""
++Manual (educational) DSS / DSA digital signatures.
++
++DSS signs with a hash of the message and a per-signature random number k:
++    r = (g^k mod p) mod q
++    s = k^-1 * (H(m) + x*r) mod q          -> the signature is the pair (r, s)
++Verification recomputes the same value from the public key y:
++    w  = s^-1 mod q
++    u1 = H(m) * w mod q,  u2 = r * w mod q
++    v  = ((g^u1 * y^u2) mod p) mod q       -> valid when v == r
++
++The parameters here are simplified for a classroom: q is 16 bits and p is
++about 32 bits, where real DSA uses 160+ and 1024+ bits. With parameters this
++small an attacker can solve the discrete logarithm, so this proves the flow,
++not the security. The hash is SHA-1, reduced modulo q, as DSS was specified.
++"""
++import random
++
++from dh_core import is_prime, random_prime
++from sha1_core import sha1
++
++DEFAULT_Q_BITS = 16
++DEFAULT_P_BITS = 32
++
++
++def mod_inverse(value: int, modulus: int) -> int:
++    """The number x with value*x = 1 (mod modulus), by the extended Euclid."""
++    value %= modulus
++    if value == 0:
++        raise ValueError("0 has no modular inverse")
++    old_r, r = value, modulus
++    old_s, s = 1, 0
++    while r:
++        quotient = old_r // r
++        old_r, r = r, old_r - quotient * r
++        old_s, s = s, old_s - quotient * s
++    if old_r != 1:
++        raise ValueError("no modular inverse exists")
++    return old_s % modulus
++
++
++def generate_parameters(q_bits: int = DEFAULT_Q_BITS, p_bits: int = DEFAULT_P_BITS) -> dict:
++    """Pick q, then p = k*q + 1, then a generator g of the order-q subgroup."""
++    if q_bits < 4 or q_bits > 32:
++        raise ValueError("q_bits must be between 4 and 32 (demo-sized)")
++    if p_bits < q_bits + 8 or p_bits > 64:
++        raise ValueError("p_bits must be at least q_bits + 8 and at most 64 (demo-sized)")
++    q = random_prime(q_bits)
++    while True:
++        # k must be even: q is odd, so k*q+1 is odd (and can be prime) only then
++        k = (random.getrandbits(p_bits - q_bits) | 2) & ~1
++        p = k * q + 1
++        if p.bit_length() == p_bits and is_prime(p):
++            break
++    while True:
++        h = random.randrange(2, p - 1)
++        g = pow(h, (p - 1) // q, p)
++        if g > 1:
++            break
++    return {"p": p, "q": q, "g": g, "q_bits": q.bit_length(), "p_bits": p.bit_length()}
++
++
++def generate_keypair(p: int, q: int, g: int) -> dict:
++    """Private key x in [1, q-1]; public key y = g^x mod p."""
++    x = random.randrange(1, q)
++    return {"x": x, "y": pow(g, x, p)}
++
++
++def hash_to_int(message: str) -> int:
++    """SHA-1 of the message as an integer (the DSS hash function)."""
++    return int.from_bytes(sha1(message.encode("utf-8")), "big")
++
++
++def sign(message: str, p: int, q: int, g: int, x: int) -> dict:
++    """Sign a message. Returns r, s and the random k that was used."""
++    if not 1 <= x < q:
++        raise ValueError("private key x must be between 1 and q-1")
++    digest = hash_to_int(message)
++    hash_value = digest % q
++    for _ in range(64):
++        k = random.randrange(1, q)
++        r = pow(g, k, p) % q
++        if r == 0:
++            continue
++        s = (mod_inverse(k, q) * (hash_value + x * r)) % q
++        if s == 0:
++            continue
++        return {"r": r, "s": s, "k": k, "hash": hash_value,
++                "hash_hex": f"{digest:040x}", "message": message}
++    raise ValueError("could not build a signature with these parameters; generate new ones")
++
++
++def verify(message: str, p: int, q: int, g: int, y: int, r: int, s: int) -> dict:
++    """Check a signature. Returns the verdict plus the values that decide it."""
++    if not (0 < r < q and 0 < s < q):
++        return {"valid": False, "reason": "r and s must both be between 1 and q-1"}
++    hash_value = hash_to_int(message) % q
++    w = mod_inverse(s, q)
++    u1 = (hash_value * w) % q
++    u2 = (r * w) % q
++    v = ((pow(g, u1, p) * pow(y, u2, p)) % p) % q
++    return {"valid": v == r, "hash": hash_value, "w": w, "u1": u1, "u2": u2,
++            "v": v, "r": r, "s": s}
+diff --git a/platforms/crypto/scripts/encryption.py b/platforms/crypto/scripts/encryption.py
+index fae530c..79cfd3d 100644
+--- a/platforms/crypto/scripts/encryption.py
++++ b/platforms/crypto/scripts/encryption.py
+@@ -10,6 +10,7 @@ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
+ from des_core import des_encrypt_bytes
+ from aes_core import aes_encrypt_bytes
+ from rsa_core import rsa_encrypt_int, text_to_int, generate_keypair
++import sdes_core
+ 
+ 
+ def _b64(data: bytes) -> str:
+@@ -149,6 +150,61 @@ def triple_des_encrypt(data: str, key1: str, key2: str, key3: str = None) -> str
+     return _b64(bytes(step3))
+ 
+ 
++SDES_MAX_CHARS = 512
++
++
++def sdes_encrypt_detailed(data: str, key: str) -> dict:
++    """Encrypt with S-DES and report every block.
++
++    Two input shapes are accepted:
++    - one 8-bit block ("01110010"): the output is the matching 8-bit block,
++      which is the textbook example;
++    - any other text: every UTF-8 byte is encrypted as its own block and the
++      ciphertext comes back as Base64, like the DES and AES tools.
++    """
++    key_bits = sdes_core.normalize_key_bits(key)
++    schedule = sdes_core.key_schedule(key_bits)
++    text = (data or "").strip()
++
++    if sdes_core.is_block_bits(text):
++        cipher_bits = sdes_core.encrypt_block(text, key_bits)
++        return {
++            "mode": "binary",
++            "key": key_bits,
++            "k1": schedule["k1"],
++            "k2": schedule["k2"],
++            "ciphertext": cipher_bits,
++            "ciphertext_hex": f"{int(cipher_bits, 2):02x}",
++            "blocks": [{"plain_bits": text, "cipher_bits": cipher_bits,
++                        "cipher_hex": f"{int(cipher_bits, 2):02x}"}],
++        }
++
++    if len(data or "") > SDES_MAX_CHARS:
++        raise ValueError(f"S-DES is a teaching cipher: keep the text under {SDES_MAX_CHARS} characters.")
++    blocks = []
++    cipher_bytes = bytearray()
++    for byte in (data or "").encode("utf-8"):
++        plain_bits = f"{byte:08b}"
++        cipher_bits = sdes_core.encrypt_block(plain_bits, key_bits)
++        cipher_bytes.append(int(cipher_bits, 2))
++        blocks.append({"plain_bits": plain_bits, "cipher_bits": cipher_bits,
++                       "cipher_hex": f"{int(cipher_bits, 2):02x}"})
++    return {
++        "mode": "text",
++        "key": key_bits,
++        "k1": schedule["k1"],
++        "k2": schedule["k2"],
++        "ciphertext": _b64(bytes(cipher_bytes)),
++        "ciphertext_hex": bytes(cipher_bytes).hex(),
++        "blocks": blocks,
++    }
++
++
++def sdes_encrypt(data: str, key: str) -> str:
++    """The ciphertext as a single string (binary block or Base64 text)."""
++    return sdes_encrypt_detailed(data, key)["ciphertext"]
++
++
+ def aes_encrypt(data: str, key: str) -> str:
+     key16 = _normalize_key(key, 16)
+     return _b64(aes_encrypt_bytes(data.encode("utf-8"), key16))
+diff --git a/platforms/crypto/scripts/pipeline_core.py b/platforms/crypto/scripts/pipeline_core.py
+new file mode 100644
+index 0000000..5d7266c
+--- /dev/null
++++ b/platforms/crypto/scripts/pipeline_core.py
+@@ -0,0 +1,340 @@
++"""
++Pipeline mode: chain several algorithms in one run.
++
++Every algorithm in the pipeline is a PipelineStep subclass with the same
++interface. A step is handed the standard payload - the data produced by the
++previous step, plus a metadata dict that carries the key and other context -
++and it returns the next data plus metadata updates. Because the shape never
++changes, the output of one step goes straight into the next with no glue code,
++and the engine can log every intermediate stage.
++
++Example from the project brief:
++    "Hello Lab" -> DES encrypt with K1 -> SHA-1 over the ciphertext
++    result: {"ciphertext": ..., "digest": ...}
++"""
++import time
++
++import decryption
++import encoding
++import encryption
++import hashing
++
++
++class PipelineStep:
++    """Base class for one pipeline stage.
++
++    Subclasses set the class attributes and implement run(). The contract is:
++        data in (str)  ->  (data out, metadata updates, named outputs)
++    """
++
++    id = ""
++    name = ""
++    summary = ""
++    params = ()        # tuple of {"id", "label", "required", "placeholder", "default"}
++    produces = None    # name the step's output is recorded under
++
++    def run(self, data, meta):
++        raise NotImplementedError
++
++    def describe(self):
++        return {
++            "id": self.id,
++            "name": self.name,
++            "summary": self.summary,
++            "params": [dict(p) for p in self.params],
++            "produces": self.produces,
++        }
++
++
++def _param(step, meta, name):
++    """Read one parameter: the step's own params first, then the run metadata."""
++    value = str((meta.get("params") or {}).get(name, "") or "").strip()
++    if not value:
++        value = str(meta.get(name, "") or "").strip()
++    if not value:
++        raise ValueError(f"{step.name} needs '{name}'.")
++    return value
++
++
++def _int_param(step, meta, name):
++    raw = _param(step, meta, name)
++    try:
++        return int(raw)
++    except ValueError:
++        raise ValueError(f"{step.name}: '{name}' must be a whole number.")
++
++
++class HexEncodeStep(PipelineStep):
++    id = "hex_encode"
++    name = "Hex encode"
++    summary = "Write the data as hexadecimal text."
++    produces = "hex"
++
++    def run(self, data, meta):
++        return encoding.hex_encode(data), {}, {"hex": encoding.hex_encode(data)}
++
++
++class HexDecodeStep(PipelineStep):
++    id = "hex_decode"
++    name = "Hex decode"
++    summary = "Read hexadecimal text back into plain text."
++
++    def run(self, data, meta):
++        return encoding.hex_decode(data), {}, {}
++
++
++class Base64EncodeStep(PipelineStep):
++    id = "base64_encode"
++    name = "Base64 encode"
++    summary = "Write the data as Base64 text."
++    produces = "base64"
++
++    def run(self, data, meta):
++        return encoding.base64_encode(data), {}, {"base64": encoding.base64_encode(data)}
++
++
++class Base64DecodeStep(PipelineStep):
++    id = "base64_decode"
++    name = "Base64 decode"
++    summary = "Read Base64 text back into plain text."
++
++    def run(self, data, meta):
++        return encoding.base64_decode(data), {}, {}
++
++
++class DesEncryptStep(PipelineStep):
++    id = "des_encrypt"
++    name = "DES encrypt"
++    summary = "Encrypt with DES (key padded or cut to 8 bytes). Output is Base64."
++    params = ({"id": "key", "label": "DES key", "required": True, "placeholder": "8-byte key"},)
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        ciphertext = encryption.des_encrypt(data, key)
++        return ciphertext, {"key": key}, {"ciphertext": ciphertext}
++
++
++class DesDecryptStep(PipelineStep):
++    id = "des_decrypt"
++    name = "DES decrypt"
++    summary = "Decrypt Base64, hex or decimal DES ciphertext."
++    params = ({"id": "key", "label": "DES key", "required": True, "placeholder": "8-byte key"},)
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        return decryption.des_decrypt(data, key), {"key": key}, {}
++
++
++class SdesEncryptStep(PipelineStep):
++    id = "sdes_encrypt"
++    name = "S-DES encrypt"
++    summary = "Encrypt one 8-bit block (binary in, binary out) with a 10-bit key."
++    params = ({"id": "key", "label": "10-bit key", "required": True, "placeholder": "1010000010"},)
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        ciphertext = encryption.sdes_encrypt(data, key)
++        return ciphertext, {"key": key}, {"ciphertext": ciphertext}
++
++
++class SdesDecryptStep(PipelineStep):
++    id = "sdes_decrypt"
++    name = "S-DES decrypt"
++    summary = "Decrypt one 8-bit block with a 10-bit key."
++    params = ({"id": "key", "label": "10-bit key", "required": True, "placeholder": "1010000010"},)
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        return decryption.sdes_decrypt(data, key), {"key": key}, {}
++
++
++class AesEncryptStep(PipelineStep):
++    id = "aes_encrypt"
++    name = "AES-128 encrypt"
++    summary = "Encrypt with AES-128 (key padded or cut to 16 bytes). Output is Base64."
++    params = ({"id": "key", "label": "AES key", "required": True, "placeholder": "16-byte key"},)
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        ciphertext = encryption.aes_encrypt(data, key)
++        return ciphertext, {"key": key}, {"ciphertext": ciphertext}
++
++
++class AesDecryptStep(PipelineStep):
++    id = "aes_decrypt"
++    name = "AES-128 decrypt"
++    summary = "Decrypt Base64, hex or decimal AES ciphertext."
++    params = ({"id": "key", "label": "AES key", "required": True, "placeholder": "16-byte key"},)
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        return decryption.aes_decrypt(data, key), {"key": key}, {}
++
++
++class Rc4Step(PipelineStep):
++    id = "rc4"
++    name = "RC4"
++    summary = "RC4 is symmetric: the same step encrypts and decrypts."
++    params = ({"id": "key", "label": "RC4 key", "required": True, "placeholder": "any key"},)
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        out = encryption.rc4_encrypt(data, key)
++        return out, {"key": key}, {"ciphertext": out}
++
++
++class XorStep(PipelineStep):
++    id = "xor"
++    name = "XOR"
++    summary = "Repeating-key XOR. Symmetric: the same step encrypts and decrypts."
++    params = ({"id": "key", "label": "XOR key", "required": True, "placeholder": "any key"},)
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        key = _param(self, meta, "key")
++        out = encryption.xor_encrypt(data, key)
++        return out, {"key": key}, {"ciphertext": out}
++
++
++class Md5Step(PipelineStep):
++    id = "md5"
++    name = "MD5 hash"
++    summary = "Hash the data. A digest is one-way: nothing after it can undo it."
++    produces = "digest"
++
++    def run(self, data, meta):
++        digest = hashing.md5_hash(data)
++        return digest, {}, {"digest": digest}
++
++
++class Sha1Step(PipelineStep):
++    id = "sha1"
++    name = "SHA-1 hash"
++    summary = "Hash the data with SHA-1."
++    produces = "digest"
++
++    def run(self, data, meta):
++        digest = hashing.sha1_hash(data)
++        return digest, {}, {"digest": digest}
++
++
++class Sha256Step(PipelineStep):
++    id = "sha256"
++    name = "SHA-256 hash"
++    summary = "Hash the data with SHA-256."
++    produces = "digest"
++
++    def run(self, data, meta):
++        digest = hashing.sha256_hash(data)
++        return digest, {}, {"digest": digest}
++
++
++class RsaEncryptStep(PipelineStep):
++    id = "rsa_encrypt"
++    name = "RSA encrypt"
++    summary = "Encrypt a short message with the public exponent e and modulus n."
++    params = ({"id": "e", "label": "e (public exponent)", "required": True, "placeholder": "65537"},
++              {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        e = _int_param(self, meta, "e")
++        n = _int_param(self, meta, "n")
++        ciphertext = encryption.rsa_encrypt(data, e, n)
++        return ciphertext, {"n": str(n), "e": str(e)}, {"ciphertext": ciphertext}
++
++
++class RsaDecryptStep(PipelineStep):
++    id = "rsa_decrypt"
++    name = "RSA decrypt"
++    summary = "Decrypt an RSA ciphertext with the private exponent d and modulus n."
++    params = ({"id": "d", "label": "d (private exponent)", "required": True, "placeholder": "from key generation"},
++              {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
++
++    def run(self, data, meta):
++        d = _int_param(self, meta, "d")
++        n = _int_param(self, meta, "n")
++        return decryption.rsa_decrypt(data, d, n), {"n": str(n)}, {}
++
++
++STEPS = (
++    HexEncodeStep, HexDecodeStep, Base64EncodeStep, Base64DecodeStep,
++    DesEncryptStep, DesDecryptStep, SdesEncryptStep, SdesDecryptStep,
++    AesEncryptStep, AesDecryptStep, Rc4Step, XorStep,
++    Md5Step, Sha1Step, Sha256Step,
++    RsaEncryptStep, RsaDecryptStep,
++)
++
++REGISTRY = {step.id: step for step in STEPS}
++MAX_STAGES = 12
++
++
++def describe_steps():
++    """Every algorithm the pipeline can run, for the builder UI."""
++    return [step().describe() for step in STEPS]
++
++
++def _check_step(index, entry):
++    if not isinstance(entry, dict):
++        raise ValueError(f"Step {index} must be an object with an 'algorithm' field.")
++    algorithm = str(entry.get("algorithm", "") or "").strip()
++    if algorithm not in REGISTRY:
++        raise ValueError(f"Step {index}: unknown algorithm '{algorithm}'.")
++    params = entry.get("params") or {}
++    if not isinstance(params, dict):
++        raise ValueError(f"Step {index}: 'params' must be an object.")
++    step = REGISTRY[algorithm]()
++    for spec in step.params:
++        if spec.get("required") and not str(params.get(spec["id"], "") or "").strip():
++            raise ValueError(f"Step {index} ({step.name}): '{spec['id']}' is required.")
++    return algorithm, step, params
++
++
++def run_pipeline(entries, data: str, meta=None) -> dict:
++    """Run the steps in order and return the final output plus the stage log."""
++    if not isinstance(entries, list) or not entries:
++        raise ValueError("Add at least one step to the pipeline.")
++    if len(entries) > MAX_STAGES:
++        raise ValueError(f"A pipeline can have at most {MAX_STAGES} steps.")
++    data = "" if data is None else str(data)
++    if data == "":
++        raise ValueError("Enter some input first.")
++
++    context = dict(meta or {})
++    context.setdefault("input", data)
++    outputs = {}
++    stages = []
++
++    for index, entry in enumerate(entries, start=1):
++        algorithm, step, params = _check_step(index, entry)
++        context["params"] = params
++        started = time.perf_counter()
++        next_data, meta_updates, named = step.run(data, context)
++        elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
++        context.update(meta_updates)
++        outputs.update(named)
++        stages.append({
++            "stage": index,
++            "algorithm": algorithm,
++            "name": step.name,
++            "summary": step.summary,
++            "params": params,
++            "input": data,
++            "output": next_data,
++            "outputs": named,
++            "metadata": {key: value for key, value in meta_updates.items()},
++            "ms": elapsed_ms,
++        })
++        data = next_data
++
++    return {
++        "input": str(context.get("input", "")),
++        "output": data,
++        "outputs": outputs,
++        "metadata": {key: value for key, value in context.items() if key not in ("params", "input")},
++        "stages": stages,
++    }
+diff --git a/platforms/crypto/scripts/rsa_core.py b/platforms/crypto/scripts/rsa_core.py
+index 348d932..78fb567 100644
+--- a/platforms/crypto/scripts/rsa_core.py
++++ b/platforms/crypto/scripts/rsa_core.py
+@@ -70,7 +70,7 @@ def generate_keypair(bits=512):
+     while _egcd(e, phi)[0] != 1:
+         e += 2
+     d = _modinv(e, phi)
+-    return {"n": n, "e": e, "d": d, "p": p, "q": q}
++    return {"n": n, "e": e, "d": d, "p": p, "q": q, "phi": phi}
+ 
+ 
+ def rsa_encrypt_int(m: int, e: int, n: int) -> int:
+diff --git a/platforms/crypto/scripts/sdes_core.py b/platforms/crypto/scripts/sdes_core.py
+new file mode 100644
+index 0000000..1246558
+--- /dev/null
++++ b/platforms/crypto/scripts/sdes_core.py
+@@ -0,0 +1,162 @@
++"""
++Manual (educational) implementation of Simplified DES (S-DES), the 8-bit
++teaching cipher from the course slides:
++- 10-bit key -> P10 -> two 5-bit halves -> LS-1 + P8 -> K1, LS-2 + P8 -> K2
++- 8-bit block -> IP -> 2 rounds of fK (E/P, XOR, S0/S1, P4) with a swap -> IP^-1
++Only 2^10 = 1024 keys exist, so this is for learning the DES structure, never
++for protecting anything. This is NOT constant-time.
++"""
++
++P10 = [3, 5, 2, 7, 4, 10, 1, 9, 8, 6]
++P8 = [6, 3, 7, 4, 8, 5, 10, 9]
++P4 = [2, 4, 3, 1]
++
++IP = [2, 6, 3, 1, 4, 8, 5, 7]
++IP_INV = [4, 1, 3, 5, 7, 2, 8, 6]
++EP = [4, 1, 2, 3, 2, 3, 4, 1]
++
++S0 = [[1, 0, 3, 2],
++      [3, 2, 1, 0],
++      [0, 2, 1, 3],
++      [3, 1, 3, 2]]
++
++S1 = [[0, 1, 2, 3],
++      [2, 0, 1, 3],
++      [3, 0, 1, 0],
++      [2, 1, 0, 3]]
++
++SHIFTS = [1, 2]  # LS-1 before K1, LS-2 before K2
++
++
++def _permute(bits, table):
++    return "".join(bits[i - 1] for i in table)
++
++
++def _left_shift(bits, n):
++    return bits[n:] + bits[:n]
++
++
++def _xor(a, b):
++    return "".join("1" if x != y else "0" for x, y in zip(a, b))
++
++
++def bytes_to_bits(data: bytes) -> str:
++    return "".join(f"{byte:08b}" for byte in data)
++
++
++def is_block_bits(text: str) -> bool:
++    """True when the text is exactly one 8-bit block, e.g. "01110010"."""
++    return len(text) == 8 and all(ch in "01" for ch in text)
++
++
++def is_key_bits(text: str) -> bool:
++    return len(text) == 10 and all(ch in "01" for ch in text)
++
++
++def normalize_key_bits(key: str) -> str:
++    """Accept the key as 10 binary digits, a decimal number 0-1023, or text.
++
++    Text keys are read as UTF-8 bits, padded with zeros or cut to 10 bits,
++    the same "pad or cut" rule the DES and AES tools use.
++    """
++    key = (key or "").strip()
++    if not key:
++        raise ValueError("key must not be empty")
++    if is_key_bits(key):
++        return key
++    if all(ch in "01" for ch in key):
++        raise ValueError("S-DES key must be exactly 10 bits, for example 1010000010")
++    if key.isdigit():
++        number = int(key)
++        if number < 1024:
++            return f"{number:010b}"
++        raise ValueError("A decimal S-DES key must be between 0 and 1023 (10 bits).")
++    raw = key.encode("utf-8")
++    bits = bytes_to_bits(raw)
++    if len(bits) < 10:
++        bits = bits.ljust(10, "0")
++    return bits[:10]
++
++
++def generate_key() -> str:
++    """A random 10-bit key, returned as binary text."""
++    import random
++    return f"{random.getrandbits(10):010b}"
++
++
++def key_schedule(key_bits: str) -> dict:
++    """Run the S-DES key schedule and return every intermediate value.
++
++    key_bits: 10 binary digits. Returns the P10 output, the two halves, both
++    left-shift rounds and the two 8-bit round keys K1 and K2.
++    """
++    if not is_key_bits(key_bits):
++        raise ValueError("S-DES key must be 10 bits, for example 1010000010")
++    p10 = _permute(key_bits, P10)
++    left, right = p10[:5], p10[5:]
++    rounds = []
++    for index, shift in enumerate(SHIFTS):
++        before = (left, right)
++        left = _left_shift(left, shift)
++        right = _left_shift(right, shift)
++        rounds.append({
++            "round": index + 1,
++            "shift": shift,
++            "left_before": before[0],
++            "right_before": before[1],
++            "left": left,
++            "right": right,
++            "key": _permute(left + right, P8),
++        })
++    return {
++        "key": key_bits,
++        "p10": p10,
++        "left0": p10[:5],
++        "right0": p10[5:],
++        "rounds": rounds,
++        "k1": rounds[0]["key"],
++        "k2": rounds[1]["key"],
++    }
++
++
++def _s_boxes(bits8: str) -> str:
++    out = ""
++    for index, box in enumerate((S0, S1)):
++        block = bits8[index * 4:(index + 1) * 4]
++        row = int(block[0] + block[3], 2)
++        column = int(block[1:3], 2)
++        out += f"{box[row][column]:02b}"
++    return out
++
++
++def _round_function(right4: str, round_key8: str) -> str:
++    expanded = _permute(right4, EP)              # 8 bits
++    xored = _xor(expanded, round_key8)           # 8 bits
++    substituted = _s_boxes(xored)                # 4 bits
++    return _permute(substituted, P4)             # 4 bits
++
++
++def _run_rounds(block_bits: str, round_keys) -> str:
++    bits = _permute(block_bits, IP)
++    left, right = bits[:4], bits[4:]
++    for round_key in round_keys:
++        new_right = _xor(left, _round_function(right, round_key))
++        left = right
++        right = new_right
++    return _permute(right + left, IP_INV)  # note the final swap
++
++
++def encrypt_block(plain_bits: str, key_bits: str) -> str:
++    """One 8-bit block in, one 8-bit ciphertext block out (K1 then K2)."""
++    if not is_block_bits(plain_bits):
++        raise ValueError("S-DES block must be 8 bits, for example 01110010")
++    schedule = key_schedule(key_bits)
++    return _run_rounds(plain_bits, [schedule["k1"], schedule["k2"]])
++
++
++def decrypt_block(cipher_bits: str, key_bits: str) -> str:
++    """One 8-bit block in, one 8-bit plaintext block out (K2 then K1)."""
++    if not is_block_bits(cipher_bits):
++        raise ValueError("S-DES block must be 8 bits, for example 01110010")
++    schedule = key_schedule(key_bits)
++    return _run_rounds(cipher_bits, [schedule["k2"], schedule["k1"]])
+diff --git a/platforms/crypto/tests/test_crypto_tools.py b/platforms/crypto/tests/test_crypto_tools.py
+index c53e998..b327ae5 100644
+--- a/platforms/crypto/tests/test_crypto_tools.py
++++ b/platforms/crypto/tests/test_crypto_tools.py
+@@ -6,6 +6,7 @@ import base64, hashlib, os, sys, unittest, urllib.parse
+ 
+ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+ import encoding, md5_core, sha1_core, sha256_core, stream_core, aes_core, des_core, rsa_core
++import sdes_core, dh_core, dss_core, pipeline_core
+ 
+ SAMPLES = [b"", b"a", b"ab", b"abc", b"Hello, World!", "yaoguai 妖怪 & co/?=".encode("utf-8"), bytes(range(256))]
+ 
+@@ -74,5 +75,125 @@ class CipherTests(unittest.TestCase):
+         self.assertEqual(rsa_core.rsa_decrypt_int(rsa_core.rsa_encrypt_int(m, k["e"], k["n"]), k["d"], k["n"]), m)
+ 
+ 
++class SdesTests(unittest.TestCase):
++    def test_published_vectors(self):
++        # S-DES examples from the course material (Sandilands / Stallings)
++        vectors = [
++            ("1010000010", "01110010", "01110111"),
++            ("0111010001", "11010101", "01110011"),
++            ("1111111111", "01001100", "00100010"),
++            ("0000000000", "00000000", "11110000"),
++            ("1111111111", "11111111", "00001111"),
++            ("0111111101", "10100010", "00111000"),
++        ]
++        for key, plain, cipher in vectors:
++            self.assertEqual(sdes_core.encrypt_block(plain, key), cipher)
++            self.assertEqual(sdes_core.decrypt_block(cipher, key), plain)
++
++    def test_key_schedule(self):
++        schedule = sdes_core.key_schedule("1010000010")
++        self.assertEqual(schedule["p10"], "1000001100")
++        self.assertEqual(schedule["k1"], "10100100")
++        self.assertEqual(schedule["k2"], "01000011")
++
++    def test_text_roundtrip(self):
++        cipher = sdes_core.encrypt_block("00000000", "0000000000")
++        self.assertEqual(cipher, "11110000")
++        # every 8-bit block round-trips
++        for value in range(256):
++            block = f"{value:08b}"
++            self.assertEqual(sdes_core.decrypt_block(sdes_core.encrypt_block(block, "1010101010"), "1010101010"), block)
++
++
++class DesKeyScheduleTests(unittest.TestCase):
++    def test_published_schedule(self):
++        # classic DES worked example: key 133457799BBCDFF1
++        schedule = des_core.key_schedule(des_core._bytes_to_bits(bytes.fromhex("133457799BBCDFF1")))
++        self.assertEqual(schedule["c0"], "1111000011001100101010101111")
++        self.assertEqual(schedule["d0"], "0101010101100110011110001111")
++        self.assertEqual(schedule["subkeys"][0], "000110110000001011101111111111000111000001110010")
++
++    def test_matches_encryption_subkeys(self):
++        key_bits = des_core._bytes_to_bits(b"12345678")
++        schedule = des_core.key_schedule(key_bits)
++        self.assertEqual(len(schedule["subkeys"]), 16)
++        self.assertEqual(schedule["subkeys"], des_core.generate_subkeys(key_bits))
++        self.assertEqual([entry["shift"] for entry in schedule["rounds"]],
++                         [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1])
++
++
++class DiffieHellmanTests(unittest.TestCase):
++    def test_both_sides_agree(self):
++        result = dh_core.exchange(16)
++        self.assertTrue(result["secrets_match"])
++        self.assertEqual(result["alice_secret"], result["bob_secret"])
++        self.assertEqual(dh_core.public_key(result["g"], result["alice_private"], result["p"]), result["alice_public"])
++
++    def test_parameters_are_prime_with_a_generator(self):
++        params = dh_core.generate_parameters(16)
++        self.assertTrue(dh_core.is_prime(params["p"]))
++        self.assertEqual(pow(params["g"], params["p"] - 1, params["p"]), 1)
++        self.assertNotEqual(params["g"], 1)
++
++
++class DssTests(unittest.TestCase):
++    def test_sign_and_verify(self):
++        params = dss_core.generate_parameters()
++        keys = dss_core.generate_keypair(params["p"], params["q"], params["g"])
++        signature = dss_core.sign("Hello Lab", params["p"], params["q"], params["g"], keys["x"])
++        self.assertTrue(0 < signature["r"] < params["q"])
++        self.assertTrue(0 < signature["s"] < params["q"])
++        verdict = dss_core.verify("Hello Lab", params["p"], params["q"], params["g"],
++                                  keys["y"], signature["r"], signature["s"])
++        self.assertTrue(verdict["valid"])
++
++    def test_tampered_message_fails(self):
++        params = dss_core.generate_parameters()
++        keys = dss_core.generate_keypair(params["p"], params["q"], params["g"])
++        signature = dss_core.sign("Hello Lab", params["p"], params["q"], params["g"], keys["x"])
++        verdict = dss_core.verify("Hello Lab!", params["p"], params["q"], params["g"],
++                                  keys["y"], signature["r"], signature["s"])
++        self.assertFalse(verdict["valid"])
++
++
++class RsaKeygenTests(unittest.TestCase):
++    def test_generated_values_are_consistent(self):
++        keys = rsa_core.generate_keypair(128)
++        self.assertEqual(keys["p"] * keys["q"], keys["n"])
++        self.assertEqual(keys["phi"], (keys["p"] - 1) * (keys["q"] - 1))
++        self.assertEqual((keys["e"] * keys["d"]) % keys["phi"], 1)
++
++
++class PipelineTests(unittest.TestCase):
++    def test_des_then_sha1_example(self):
++        result = pipeline_core.run_pipeline(
++            [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}},
++             {"algorithm": "sha1"}],
++            "Hello Lab")
++        ciphertext = result["outputs"]["ciphertext"]
++        digest = result["outputs"]["digest"]
++        self.assertEqual(digest, hashlib.sha1(ciphertext.encode("utf-8")).hexdigest())
++        self.assertEqual(result["output"], digest)
++        self.assertEqual(len(result["stages"]), 2)
++        self.assertEqual(result["stages"][0]["input"], "Hello Lab")
++        self.assertEqual(result["stages"][1]["input"], ciphertext)
++
++    def test_metadata_flows_between_steps(self):
++        # the key given to the first step is visible to the second one
++        result = pipeline_core.run_pipeline(
++            [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}},
++             {"algorithm": "des_decrypt", "params": {"key": "K1K1K1K1"}}],
++            "Hello Lab")
++        self.assertEqual(result["output"], "Hello Lab")
++
++    def test_bad_steps_are_rejected(self):
++        with self.assertRaises(ValueError):
++            pipeline_core.run_pipeline([], "x")
++        with self.assertRaises(ValueError):
++            pipeline_core.run_pipeline([{"algorithm": "nope"}], "x")
++        with self.assertRaises(ValueError):
++            pipeline_core.run_pipeline([{"algorithm": "des_encrypt"}], "x")
++
++
+ if __name__ == "__main__":
+     unittest.main()

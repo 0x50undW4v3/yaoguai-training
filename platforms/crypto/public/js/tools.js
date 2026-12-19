@@ -40,6 +40,11 @@ const TOOLS = [
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => T.encryption.des(i, p.key) },
       { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => T.decryption.des(i.trim(), p.key) } ] },
+  { id: "des-keys", name: "DES round keys", desc: "The DES key schedule step by step: one 8-byte key, PC-1, the two 28-bit halves, all 16 left shifts and PC-2.",
+    params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678" } ],
+    modes: [
+      { name: "Key schedule", endpoint: "/api/encryption/des/key-schedule", needsInput: false,
+        run: (i, p) => T.encryption.desKeySchedule(p.deskey).then(fmtDesSchedule) } ] },
   { id: "3des", name: "Triple DES", desc: "DES applied three times. Leave key 3 empty to reuse key 1.",
     params: [ { id: "key1", label: "Key 1", placeholder: "first key" }, { id: "key2", label: "Key 2", placeholder: "second key" }, { id: "key3", label: "Key 3 (optional)", placeholder: "third key", optional: true } ],
     modes: [
@@ -49,12 +54,69 @@ const TOOLS = [
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/aes", run: (i, p) => T.encryption.aes(i, p.key) },
       { name: "Decrypt", endpoint: "/api/decryption/aes", run: (i, p) => T.decryption.aes(i.trim(), p.key) } ] },
+  { id: "sdes", name: "S-DES", desc: "Simplified DES: one 8-bit block, a 10-bit key and two rounds. Enter a block such as 01110010 for the textbook result, or any text to run it block by block.",
+    params: [ { id: "sdes_key", label: "10-bit key (binary, decimal or text)", placeholder: "1010000010" } ],
+    modes: [
+      { name: "Encrypt", endpoint: "/api/encryption/sdes", inputLabel: "Plaintext or one 8-bit block",
+        placeholder: "01110010, or any text such as Hello Lab",
+        run: (i, p) => T.encryption.sdes(i, p.sdes_key).then(fmtSdesEncrypt) },
+      { name: "Decrypt", endpoint: "/api/decryption/sdes", inputLabel: "Ciphertext or one 8-bit block",
+        placeholder: "01110111, or Base64 / hex ciphertext",
+        run: (i, p) => T.decryption.sdes(i.trim(), p.sdes_key).then(fmtSdesDecrypt) },
+      { name: "Generate key", endpoint: "/api/encryption/sdes/keygen", needsInput: false,
+        run: (i, p) => T.encryption.sdesKeygen(p.sdes_key).then(fmtSdesKey) } ] },
   { id: "rsa", name: "RSA", desc: "Public-key demo. Generate a key pair, then encrypt with (e, n) and decrypt with (d, n). Keep messages short.",
     custom: "rsa",
     params: [ { id: "n", label: "n (modulus)", placeholder: "click Generate keys", area: true }, { id: "e", label: "e (public exponent)", placeholder: "65537" }, { id: "d", label: "d (private exponent)", placeholder: "needed to decrypt", area: true } ],
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/rsa", run: (i, p) => T.encryption.rsa(i, p.e, p.n) },
       { name: "Decrypt", endpoint: "/api/decryption/rsa", run: (i, p) => T.decryption.rsa(i.trim(), p.d, p.n) } ] },
+  { id: "rsa-keygen", name: "RSA key generation", custom: "rsa-keygen",
+    desc: "Generate a whole RSA key pair and see every value: the two primes p and q, the modulus n, phi(n), the public exponent e and the private exponent d.",
+    params: [] },
+  { id: "dh", name: "Diffie-Hellman", desc: "Two sides agree on a shared secret over a public channel. Demo-sized primes so every number fits on screen.",
+    modes: [
+      { name: "Parameters", endpoint: "/api/keyexchange/dh/parameters", needsInput: false,
+        params: [ { id: "dh_bits", label: "Prime size", type: "select", options: [["16", "16-bit"], ["8", "8-bit (tiny)"], ["24", "24-bit"], ["32", "32-bit"]] } ],
+        run: (i, p) => T.keyExchange.dhParameters(parseInt(p.dh_bits, 10)).then(fmtDhParameters) },
+      { name: "Public key", endpoint: "/api/keyexchange/dh/public-key", needsInput: false,
+        params: [ { id: "dh_p", label: "p (prime)", placeholder: "from Parameters" },
+                  { id: "dh_g", label: "g (generator)", placeholder: "from Parameters" },
+                  { id: "dh_private", label: "Private key (empty = random)", placeholder: "e.g. 7", optional: true } ],
+        run: (i, p) => T.keyExchange.dhPublicKey(p.dh_p.trim(), p.dh_g.trim(), p.dh_private.trim()).then(fmtDhPublic) },
+      { name: "Shared secret", endpoint: "/api/keyexchange/dh/shared-secret", needsInput: false,
+        params: [ { id: "dh_p", label: "p (prime)", placeholder: "from Parameters" },
+                  { id: "dh_private", label: "Your private key", placeholder: "from Public key" },
+                  { id: "dh_peer", label: "Their public key", placeholder: "sent to you" } ],
+        run: (i, p) => T.keyExchange.dhSharedSecret(p.dh_p.trim(), p.dh_private.trim(), p.dh_peer.trim()).then(fmtDhSecret) },
+      { name: "Two-party demo", endpoint: "/api/keyexchange/dh/exchange", needsInput: false,
+        params: [ { id: "dh_bits", label: "Prime size", type: "select", options: [["16", "16-bit"], ["8", "8-bit (tiny)"], ["24", "24-bit"], ["32", "32-bit"]] } ],
+        run: (i, p) => T.keyExchange.dhExchange(parseInt(p.dh_bits, 10)).then(fmtDhExchange) } ] },
+  { id: "dss", name: "DSS signatures", desc: "Sign a message with the DSS/DSA scheme and check the signature with the public key. Simplified parameters for learning.",
+    modes: [
+      { name: "Parameters", endpoint: "/api/signature/dss/parameters", needsInput: false,
+        params: [ { id: "dss_q_bits", label: "q size", type: "select", options: [["8", "8-bit"], ["16", "16-bit"]] },
+                  { id: "dss_p_bits", label: "p size", type: "select", options: [["24", "24-bit"], ["32", "32-bit"], ["48", "48-bit"]] } ],
+        run: (i, p) => T.signature.dssParameters(parseInt(p.dss_q_bits, 10), parseInt(p.dss_p_bits, 10)).then(fmtDssParams) },
+      { name: "Key pair", endpoint: "/api/signature/dss/keygen", needsInput: false,
+        params: [ { id: "dss_p", label: "p (empty = generate)", placeholder: "from Parameters", optional: true },
+                  { id: "dss_q", label: "q (empty = generate)", placeholder: "from Parameters", optional: true },
+                  { id: "dss_g", label: "g (empty = generate)", placeholder: "from Parameters", optional: true } ],
+        run: (i, p) => T.signature.dssKeygen(p.dss_p.trim(), p.dss_q.trim(), p.dss_g.trim()).then(fmtDssKeygen) },
+      { name: "Sign", endpoint: "/api/signature/dss/sign", inputLabel: "Message to sign", placeholder: "the message to sign, e.g. Hello Lab",
+        params: [ { id: "dss_p", label: "p", placeholder: "from Key pair" },
+                  { id: "dss_q", label: "q", placeholder: "from Key pair" },
+                  { id: "dss_g", label: "g", placeholder: "from Key pair" },
+                  { id: "dss_x", label: "x (private key)", placeholder: "from Key pair" } ],
+        run: (i, p) => T.signature.dssSign(i, p.dss_p.trim(), p.dss_q.trim(), p.dss_g.trim(), p.dss_x.trim()).then(fmtDssSign) },
+      { name: "Verify", endpoint: "/api/signature/dss/verify", inputLabel: "Message to verify", placeholder: "the same message that was signed",
+        params: [ { id: "dss_p", label: "p", placeholder: "from Key pair" },
+                  { id: "dss_q", label: "q", placeholder: "from Key pair" },
+                  { id: "dss_g", label: "g", placeholder: "from Key pair" },
+                  { id: "dss_y", label: "y (public key)", placeholder: "from Key pair" },
+                  { id: "dss_r", label: "r", placeholder: "from Sign" },
+                  { id: "dss_s", label: "s", placeholder: "from Sign" } ],
+        run: (i, p) => T.signature.dssVerify(i, p.dss_p.trim(), p.dss_q.trim(), p.dss_g.trim(), p.dss_y.trim(), p.dss_r.trim(), p.dss_s.trim()).then(fmtDssVerify) } ] },
 
   { group: "Hashing" },
   { id: "md5", name: "MD5", desc: "128-bit digest. Broken for security — fine for learning.",
@@ -92,6 +154,11 @@ const TOOLS = [
             ? `Identified Algorithm(s):\n\n${r.algorithms.map((a, idx) => `  ${idx + 1}. ${a}`).join("\n")}`
             : "Could not identify algorithm — hash format unrecognised by Hashes.com.") },
     ] },
+
+  { group: "Pipeline" },
+  { id: "pipeline", name: "Pipeline", custom: "pipeline",
+    desc: "Chain several algorithms in one run. Every step receives the previous step's output plus the key/context metadata, and every stage is logged. Try the example: plaintext -> DES encrypt with K1 -> SHA-1 over the ciphertext.",
+    modes: [] },
 
   { group: "File Crypto" },
   { id: "file-encrypt", name: "File Encrypt", custom: "file-encrypt",
@@ -1003,13 +1070,19 @@ function renderModes(){
 function renderMeta(){
   const m = state.tool.modes[state.mode];
   els.endpoint.textContent = "POST " + m.endpoint;
-  els.run.textContent = m.name === "Hash" ? "Hash" : (m.name === "Identify algorithm" ? "Identify" : m.name);
-  $("input-label").textContent = (state.tool.id === "bcrypt" && m.name === "Verify") ? "Password"
+  els.run.textContent = m.runLabel || (m.name === "Hash" ? "Hash" : (m.name === "Identify algorithm" ? "Identify" : m.name));
+  const defaultLabel = (state.tool.id === "bcrypt" && m.name === "Verify") ? "Password"
     : (state.tool.id === "crack" && m.name === "Identify algorithm") ? "Hash to identify"
     : state.tool.id === "crack" ? "Hash to crack" : "Input";
-  els.input.placeholder = (state.tool.id === "crack" && m.name === "Identify algorithm")
+  const defaultPlaceholder = (state.tool.id === "crack" && m.name === "Identify algorithm")
     ? "paste any unknown hash (e.g. 5f4dcc3b5aa765d61d8327deb882cf99 or $2y$10$…)"
     : state.tool.id === "crack" ? "paste a hash, e.g. 5f4dcc3b5aa765d61d8327deb882cf99" : "Type or paste text here…";
+  $("input-label").textContent = m.inputLabel || defaultLabel;
+  els.input.placeholder = m.placeholder || defaultPlaceholder;
+  // Modes that take no input (key generation, parameters) hide the input box.
+  const usesInput = m.needsInput !== false;
+  els.input.style.display = usesInput ? "" : "none";
+  $("input-label").style.display = usesInput ? "" : "none";
 }
 
 function selectTool(id){
@@ -1017,12 +1090,15 @@ function selectTool(id){
   state.tool = t; state.mode = 0; state.values = {};
   els.title.textContent = t.name; els.desc.textContent = t.desc;
   els.list.querySelectorAll("a").forEach(a => a.classList.toggle("current", a.dataset.id === t.id));
-  els.output.value = ""; setMsg("");
+  els.output.value = ""; setMsg(""); showDetail("");
 
   const isFileTool = t.id === "file-encrypt" || t.id === "file-decrypt";
-  els.input.style.display = isFileTool ? "none" : "";
+  const hidesInput = isFileTool || t.custom === "rsa-keygen";
+  const useBtn = $("use-btn");
+  if (useBtn) useBtn.style.display = t.custom === "rsa-keygen" ? "none" : "";
+  els.input.style.display = hidesInput ? "none" : "";
   const inLab = $("input-label");
-  if (inLab) inLab.style.display = isFileTool ? "none" : "";
+  if (inLab) inLab.style.display = hidesInput ? "none" : "";
   const actions = document.querySelector(".tool-actions");
   if (actions) actions.style.display = isFileTool ? "none" : "";
   const outHead = document.querySelector(".out-head");
@@ -1035,6 +1111,14 @@ function selectTool(id){
   } else if (t.id === "file-decrypt") {
     els.modes.style.display = "none";
     renderFileDecryptUI();
+  } else if (t.custom === "pipeline") {
+    els.modes.style.display = "none";
+    renderCustomMeta("/api/pipeline/run", "Run pipeline", "Plaintext input");
+    renderPipelineUI();
+  } else if (t.custom === "rsa-keygen") {
+    els.modes.style.display = "none";
+    renderCustomMeta("/api/encryption/rsa/generate-keys", "Generate keys", null);
+    renderRsaKeygenUI();
   } else {
     renderModes();
     renderParams();
@@ -1044,10 +1128,12 @@ function selectTool(id){
 
 async function run(){
   if (!state.tool || state.tool.id === "file-encrypt" || state.tool.id === "file-decrypt") return;
+  if (state.tool.custom === "pipeline") return runPipeline();
+  if (state.tool.custom === "rsa-keygen") return runRsaKeygen();
   const t = state.tool, m = t.modes[state.mode];
   if (!m) return;
   const input = els.input.value;
-  if (!input){ setMsg("Enter some input first.", "bad"); return; }
+  if (!input && m.needsInput !== false){ setMsg("Enter some input first.", "bad"); return; }
   const params = {};
   currentParams().forEach(p => { params[p.id] = (state.values[p.id] != null ? state.values[p.id] : (p.value || "")).toString(); });
   const missing = currentParams().filter(p => !p.optional && p.id !== "rounds" && !params[p.id].trim());
@@ -1055,9 +1141,18 @@ async function run(){
   els.run.disabled = true; setMsg("Working…");
   try {
     const res = await m.run(input, params);
-    els.output.value = asText(res); setMsg("Done.", "ok");
+    // A mode may return { output, detail }: the output is the value you can chain,
+    // the detail is the step-by-step working shown under the form.
+    if (res && typeof res === "object" && !Array.isArray(res) && res.output !== undefined){
+      els.output.value = asText(res.output);
+      showDetail(res.detail || "");
+    } else {
+      els.output.value = asText(res);
+      showDetail("");
+    }
+    setMsg("Done.", "ok");
   } catch (err){
-    els.output.value = ""; setMsg(err.message || "Request failed.", "bad");
+    els.output.value = ""; showDetail(""); setMsg(err.message || "Request failed.", "bad");
   }
   els.run.disabled = false;
 }
@@ -1066,6 +1161,345 @@ async function checkApi(){
   const chip = $("api-status");
   try { await T.hashing.md5("ping"); chip.textContent = "API: online"; }
   catch (e){ chip.textContent = "API: offline"; }
+}
+
+/* ---------- detail panel (key schedules, block tables, pipeline log) ---------- */
+function showDetail(text){
+  const box = $("tool-detail");
+  if (!box) return;
+  box.textContent = text || "";
+  box.hidden = !text;
+}
+
+/* ---------- S-DES ---------- */
+function fmtSdesKey(k){
+  const rows = [`key (binary):  ${k.key}`,
+                `key (decimal): ${k.key_decimal}`,
+                `P10: ${k.p10}  ->  C0: ${k.left0}   D0: ${k.right0}`];
+  k.rounds.forEach(r => rows.push(`round ${r.round}: LS-${r.shift}  C: ${r.left}  D: ${r.right}  ->  K${r.round}: ${r.key}`));
+  rows.push("", `K1 = ${k.k1}`, `K2 = ${k.k2}`, "", "Paste the key into the Key field, then Encrypt or Decrypt.");
+  return { output: k.key, detail: rows.join("\n") };
+}
+
+function fmtSdesEncrypt(r){
+  const rows = [`key: ${r.key}   K1: ${r.k1}   K2: ${r.k2}`, ""];
+  if (r.mode === "binary"){
+    rows.push(`plaintext  (binary): ${r.blocks[0].plain_bits}`);
+    rows.push(`ciphertext (binary): ${r.ciphertext}`);
+    rows.push(`ciphertext (hex):    ${r.ciphertext_hex}`);
+  } else {
+    r.blocks.forEach((b, i) => rows.push(`block ${i + 1}: ${b.plain_bits} -> ${b.cipher_bits}   (hex ${b.cipher_hex})`));
+    rows.push("", `ciphertext (base64): ${r.ciphertext}`);
+    rows.push(`ciphertext (hex):    ${r.ciphertext_hex}`);
+  }
+  return { output: r.ciphertext, detail: rows.join("\n") };
+}
+
+function fmtSdesDecrypt(r){
+  const rows = [`key: ${r.key}   K1: ${r.k1}   K2: ${r.k2}`, ""];
+  if (r.mode === "binary"){
+    rows.push(`ciphertext (binary): ${r.blocks[0].cipher_bits}`);
+    rows.push(`plaintext  (binary): ${r.plaintext}`);
+    rows.push(`plaintext  (text):   ${r.plaintext_text}`);
+  } else {
+    r.blocks.forEach((b, i) => rows.push(`block ${i + 1}: ${b.cipher_bits} -> ${b.plain_bits}`));
+    rows.push("", `plaintext: ${r.plaintext}`);
+  }
+  return { output: r.plaintext, detail: rows.join("\n") };
+}
+
+/* ---------- DES key schedule ---------- */
+function fmtDesSchedule(r){
+  const rows = [`key (hex):   ${r.key_hex}`,
+                `key (bytes): ${r.key_bytes.join(" ")}`,
+                "",
+                `PC-1: ${r.pc1}`,
+                `C0:   ${r.c0}`,
+                `D0:   ${r.d0}`,
+                ""];
+  r.rounds.forEach(x => {
+    rows.push(`round ${x.round < 10 ? " " : ""}${x.round}: left shift ${x.shift}`);
+    rows.push(`  C: ${x.c}`);
+    rows.push(`  D: ${x.d}`);
+    rows.push(`  K: ${x.subkey}   (PC-2 of C + D)`);
+  });
+  rows.push("", "The 16 round keys are listed in the output box, one per line.");
+  return { output: r.subkeys.map((key, i) => `K${i + 1}: ${key}`).join("\n"), detail: rows.join("\n") };
+}
+
+/* ---------- Diffie-Hellman ---------- */
+function fmtDhParameters(r){
+  return { output: `p = ${r.p}\ng = ${r.g}`,
+    detail: `${r.bits}-bit prime p with generator g = ${r.g}.\nPaste p and g into the Public key step, or run the two-party demo to see a whole exchange.` };
+}
+
+function fmtDhPublic(r){
+  return { output: `private key = ${r.private_key}\npublic key  = ${r.public_key}`,
+    detail: [`public key = g^private mod p = ${r.g}^${r.private_key} mod ${r.p} = ${r.public_key}`,
+             "Send the public key to the other side and keep the private key here."].join("\n") };
+}
+
+function fmtDhSecret(r){
+  return { output: `shared secret = ${r.shared_secret}`,
+    detail: [`shared secret = (their public key)^private mod p = ${r.peer_public_key}^${r.private_key} mod ${r.p} = ${r.shared_secret}`,
+             "The other side reaches the same number with your public key and their private key."].join("\n") };
+}
+
+function fmtDhExchange(r){
+  return { output: `shared secret = ${r.alice_secret}`,
+    detail: [`p = ${r.p}   g = ${r.g}   (${r.bits}-bit prime)`, "",
+             `Alice: private ${r.alice_private}  ->  public g^private mod p = ${r.alice_public}`,
+             `Bob:   private ${r.bob_private}  ->  public g^private mod p = ${r.bob_public}`, "",
+             `Alice computes ${r.bob_public}^${r.alice_private} mod ${r.p} = ${r.alice_secret}`,
+             `Bob   computes ${r.alice_public}^${r.bob_private} mod ${r.p} = ${r.bob_secret}`, "",
+             r.secrets_match ? "Both secrets match: the shared key is established." : "The secrets do not match."].join("\n") };
+}
+
+/* ---------- DSS ---------- */
+function fmtDssParams(r){
+  return { output: `p = ${r.p}\nq = ${r.q}\ng = ${r.g}`,
+    detail: [`q is a ${r.q_bits}-bit prime, p is a ${r.p_bits}-bit prime with q dividing p-1, and g has order q.`,
+             "Paste p, q and g into the Key pair step."].join("\n") };
+}
+
+function fmtDssKeygen(r){
+  return { output: `x (private) = ${r.x}\ny (public)  = ${r.y}`,
+    detail: [`p = ${r.p}`, `q = ${r.q}`, `g = ${r.g}`, `x = ${r.x}`, `y = g^x mod p = ${r.y}`, "",
+             "Sign with p, q, g and x. Verify with p, q, g and y."].join("\n") };
+}
+
+function fmtDssSign(r){
+  return { output: `r = ${r.r}\ns = ${r.s}`,
+    detail: [`message: ${r.message}`,
+             `SHA-1:   ${r.hash_hex}`,
+             `hash mod q = ${r.hash}`,
+             `random k = ${r.k}`,
+             `r = (g^k mod p) mod q = ${r.r}`,
+             `s = k^-1 (H(m) + x*r) mod q = ${r.s}`, "",
+             "Send the message with r and s; anyone holding y can check it."].join("\n") };
+}
+
+function fmtDssVerify(r){
+  if (r.reason) return { output: "signature NOT valid", detail: r.reason };
+  const rows = [r.valid ? "v == r, so the signature is valid." : "v != r, so the message or the signature changed.",
+                `hash mod q = ${r.hash}`, `w = s^-1 mod q = ${r.w}`,
+                `u1 = ${r.u1}`, `u2 = ${r.u2}`, `v = ${r.v}`, `r = ${r.r}`];
+  return { output: r.valid ? "signature valid" : "signature NOT valid", detail: rows.join("\n") };
+}
+
+/* ---------- RSA key generation screen ---------- */
+const RSA_KEYGEN_FIELDS = [
+  ["p", "p (first prime)"],
+  ["q", "q (second prime)"],
+  ["n", "n = p * q"],
+  ["phi", "phi(n) = (p-1)(q-1)"],
+  ["e", "e (public exponent)"],
+  ["d", "d (private exponent)"],
+];
+
+function renderRsaKeygenUI(){
+  els.params.innerHTML = "";
+  els.params.style.display = "";
+
+  // One row with the key size picker, then the six values as normal param cells.
+  const row = document.createElement("div");
+  row.className = "param-full";
+  const bits = document.createElement("select");
+  bits.id = "rsa-keygen-bits";
+  [[64, "64-bit (instant)"], [128, "128-bit"], [256, "256-bit"], [512, "512-bit"], [1024, "1024-bit (slow)"]]
+    .forEach(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value; option.textContent = label;
+      if (value === 128) option.selected = true;
+      bits.appendChild(option);
+    });
+  const note = document.createElement("span");
+  note.className = "pipe-note";
+  note.textContent = "Bigger keys take longer; 128-bit is the demo default.";
+  row.append(bits, note);
+  els.params.appendChild(row);
+
+  RSA_KEYGEN_FIELDS.forEach(([id, label]) => {
+    const wrap = document.createElement("div");
+    wrap.className = "param";
+    const lab = document.createElement("label");
+    lab.textContent = label;
+    lab.htmlFor = "rsa-keygen-" + id;
+    const field = document.createElement("textarea");
+    field.id = "rsa-keygen-" + id;
+    field.readOnly = true;
+    field.rows = 2;
+    field.placeholder = "run Generate keys";
+    wrap.append(lab, field);
+    els.params.appendChild(wrap);
+  });
+}
+
+async function runRsaKeygen(){
+  const picker = $("rsa-keygen-bits");
+  const bits = parseInt(picker ? picker.value : "128", 10);
+  els.run.disabled = true; setMsg("Generating keys…");
+  try {
+    const k = await T.encryption.rsaGenerateKeys(bits);
+    RSA_KEYGEN_FIELDS.forEach(([id]) => {
+      const field = $("rsa-keygen-" + id);
+      if (field) field.value = k[id] != null ? String(k[id]) : "";
+    });
+    els.output.value = RSA_KEYGEN_FIELDS.map(([id, label]) => `${label}: ${k[id]}`).join("\n");
+    showDetail([`n = p * q = ${k.n}`,
+                `phi(n) = (p-1)(q-1) = ${k.phi}`,
+                `e = ${k.e} is coprime with phi(n)`,
+                `d = e^-1 mod phi(n) = ${k.d}`,
+                "",
+                "Encrypt with (e, n) in the RSA tool; decrypt with (d, n)."].join("\n"));
+    setMsg("Key pair generated.", "ok");
+  } catch (err){ setMsg(err.message || "Key generation failed.", "bad"); }
+  els.run.disabled = false;
+}
+
+/* ---------- pipeline builder ---------- */
+let PIPE_ALGORITHMS = null;
+
+async function loadPipelineAlgorithms(){
+  if (PIPE_ALGORITHMS) return PIPE_ALGORITHMS;
+  const res = await T.pipeline.algorithms();
+  PIPE_ALGORITHMS = res.algorithms || [];
+  return PIPE_ALGORITHMS;
+}
+
+function pipeStepFor(algorithm){
+  const def = (PIPE_ALGORITHMS || []).find(a => a.id === algorithm);
+  const params = {};
+  if (def) (def.params || []).forEach(p => { params[p.id] = ""; });
+  return { algorithm, params };
+}
+
+function pipeButton(label, onClick){
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-ghost btn-sm";
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+async function renderPipelineUI(){
+  els.params.innerHTML = "";
+  els.params.style.display = "";
+  const container = document.createElement("div");
+  container.className = "param-full pipe-builder";
+  els.params.appendChild(container);
+
+  let algorithms;
+  try { algorithms = await loadPipelineAlgorithms(); }
+  catch (err){
+    const fail = document.createElement("p");
+    fail.className = "tool-msg bad";
+    fail.textContent = "Could not load the pipeline steps: " + (err.message || "request failed");
+    container.appendChild(fail);
+    return;
+  }
+  if (!state.pipe) state.pipe = [];
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "pipe-toolbar";
+  const picker = document.createElement("select");
+  picker.id = "pipe-picker";
+  algorithms.forEach(a => {
+    const option = document.createElement("option");
+    option.value = a.id; option.textContent = a.name;
+    picker.appendChild(option);
+  });
+  toolbar.append(picker,
+    pipeButton("+ Add step", () => { state.pipe.push(pipeStepFor(picker.value)); renderPipelineUI(); }),
+    pipeButton("Load DES -> SHA-1 example", () => {
+      state.pipe = [pipeStepFor("des_encrypt"), pipeStepFor("sha1")];
+      state.pipe[0].params.key = "K1K1K1K1";
+      els.input.value = "Hello Lab";
+      renderPipelineUI();
+    }),
+    pipeButton("Clear steps", () => { state.pipe = []; renderPipelineUI(); }));
+  container.appendChild(toolbar);
+
+  const list = document.createElement("div");
+  list.className = "pipe-steps";
+  if (!state.pipe.length){
+    const empty = document.createElement("div");
+    empty.className = "pipe-empty";
+    empty.textContent = "No steps yet. Pick an algorithm above and add it, or load the DES -> SHA-1 example.";
+    list.appendChild(empty);
+  }
+  state.pipe.forEach((step, index) => {
+    const def = algorithms.find(a => a.id === step.algorithm) || { name: step.algorithm, params: [], summary: "" };
+    const card = document.createElement("div");
+    card.className = "pipe-step";
+    const head = document.createElement("div");
+    head.className = "pipe-step-head";
+    const number = document.createElement("span");
+    number.className = "pipe-num";
+    number.textContent = String(index + 1);
+    const title = document.createElement("strong");
+    title.textContent = def.name;
+    head.append(number, title,
+      pipeButton("Remove", () => { state.pipe.splice(index, 1); renderPipelineUI(); }));
+    const summary = document.createElement("p");
+    summary.textContent = def.summary || "";
+    card.append(head, summary);
+
+    if ((def.params || []).length){
+      const grid = document.createElement("div");
+      grid.className = "pipe-params";
+      def.params.forEach(p => {
+        const wrap = document.createElement("div");
+        const lab = document.createElement("label");
+        lab.textContent = p.label || p.id;
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = step.params[p.id] != null ? step.params[p.id] : "";
+        input.placeholder = p.placeholder || "";
+        input.addEventListener("input", () => { step.params[p.id] = input.value; });
+        wrap.append(lab, input);
+        grid.appendChild(wrap);
+      });
+      card.appendChild(grid);
+    }
+    list.appendChild(card);
+  });
+  container.appendChild(list);
+}
+
+async function runPipeline(){
+  if (!state.pipe || !state.pipe.length){ setMsg("Add at least one step first.", "bad"); return; }
+  const input = els.input.value;
+  if (!input){ setMsg("Enter some input first.", "bad"); return; }
+  els.run.disabled = true; setMsg("Running the pipeline…");
+  try {
+    const res = await T.pipeline.run(input, state.pipe.map(s => ({ algorithm: s.algorithm, params: s.params })));
+    els.output.value = res.output;
+    const rows = [];
+    res.stages.forEach(st => {
+      rows.push(`stage ${st.stage}  ${st.name}`);
+      rows.push(`  input    : ${st.input}`);
+      rows.push(`  output   : ${st.output}`);
+      const meta = Object.keys(st.metadata || {});
+      if (meta.length) rows.push(`  metadata : ${meta.map(key => key + "=" + st.metadata[key]).join("   ")}`);
+      rows.push("");
+    });
+    const named = Object.keys(res.outputs || {});
+    if (named.length) rows.push("result: {" + named.map(key => key + ": " + JSON.stringify(res.outputs[key])).join(", ") + "}");
+    showDetail(rows.join("\n"));
+    setMsg(`Pipeline finished: ${res.stages.length} stage${res.stages.length === 1 ? "" : "s"}.`, "ok");
+  } catch (err){
+    els.output.value = "";
+    setMsg(err.message || "Pipeline failed.", "bad");
+  }
+  els.run.disabled = false;
+}
+
+function renderCustomMeta(endpoint, runLabel, inputLabel){
+  els.endpoint.textContent = "POST " + endpoint;
+  els.run.textContent = runLabel;
+  if (inputLabel) $("input-label").textContent = inputLabel;
 }
 
 buildList();

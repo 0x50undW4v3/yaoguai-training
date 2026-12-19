@@ -185,6 +185,9 @@ const CryptoAPI = {
     aes:  (data, key) => apiPost("/api/encryption/aes",  { data, key }),
     rsaGenerateKeys: (bits) => apiPost("/api/encryption/rsa/generate-keys", { bits }),
     rsa:  (data, e, n) => apiPost("/api/encryption/rsa", { data, e, n }),
+    sdesKeygen: (key) => apiPost("/api/encryption/sdes/keygen", { key }),
+    sdes: (data, key) => apiPost("/api/encryption/sdes", { data, key }),
+    desKeySchedule: (key) => apiPost("/api/encryption/des/key-schedule", { key }),
   },
   decryption: {
     xor:  (data, key) => apiPost("/api/decryption/xor",  { data, key }),
@@ -193,6 +196,24 @@ const CryptoAPI = {
     des3: (data, key1, key2, key3) => apiPost("/api/decryption/3des", { data, key1, key2, key3 }),
     aes:  (data, key) => apiPost("/api/decryption/aes",  { data, key }),
     rsa:  (data, d, n) => apiPost("/api/decryption/rsa", { data, d, n }),
+    sdes: (data, key) => apiPost("/api/decryption/sdes", { data, key }),
+  },
+  keyExchange: {
+    dhParameters: (bits) => apiPost("/api/keyexchange/dh/parameters", { bits }),
+    dhPublicKey: (p, g, privateKey) => apiPost("/api/keyexchange/dh/public-key", { p, g, private_key: privateKey }),
+    dhSharedSecret: (p, privateKey, peerPublicKey) => apiPost("/api/keyexchange/dh/shared-secret",
+      { p, private_key: privateKey, peer_public_key: peerPublicKey }),
+    dhExchange: (bits) => apiPost("/api/keyexchange/dh/exchange", { bits }),
+  },
+  signature: {
+    dssParameters: (qBits, pBits) => apiPost("/api/signature/dss/parameters", { q_bits: qBits, p_bits: pBits }),
+    dssKeygen: (p, q, g) => apiPost("/api/signature/dss/keygen", { p, q, g }),
+    dssSign: (data, p, q, g, x) => apiPost("/api/signature/dss/sign", { data, p, q, g, x }),
+    dssVerify: (data, p, q, g, y, r, s) => apiPost("/api/signature/dss/verify", { data, p, q, g, y, r, s }),
+  },
+  pipeline: {
+    algorithms: () => apiGet("/api/pipeline/algorithms"),
+    run: (input, steps) => apiPost("/api/pipeline/run", { input, steps }),
   },
   hashing: {
     md5:    (data) => apiPost("/api/hashing/md5",    { data }),

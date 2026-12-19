@@ -12,15 +12,17 @@ consumed by a front-end web app.
 | Basics | Symmetric vs asymmetric cryptosystems | Yes | N/A (concept only) |
 | Basics | Stream cipher / One-Time Pad | Yes (mentioned, no algorithm detail) | Not practical from slides alone; OTP requires a truly random key as long as the message, so it isn't a "cracking/implementing" exercise - noted only |
 | Basics | Block cipher concept | Yes | N/A (concept, covered by DES/AES) |
-| Symmetric | DES (full 16-round, key schedule, Feistel, S-boxes) | Yes (detailed) | Yes - manual, `des_core.py` |
-| Symmetric | S-DES (simplified 2-round teaching cipher) | Yes (detailed, separate PDF/notebooks) | Not exposed as its own endpoint (full DES supersedes it); logic is present in the uploaded notebooks and mirrored by `des_core.py`'s structure |
+| Symmetric | DES (full 16-round, key schedule, Feistel, S-boxes) | Yes (detailed) | Yes - manual, `des_core.py`; the key schedule (PC-1, 16 shifts, PC-2) is exposed at `/api/encryption/des/key-schedule` |
+| Symmetric | S-DES (simplified 2-round teaching cipher) | Yes (detailed, separate PDF/notebooks) | Yes - manual, `sdes_core.py`; `/api/encryption/sdes`, `/api/decryption/sdes` and `/api/encryption/sdes/keygen`. Verified against the published S-DES test vectors |
 | Symmetric | IDEA, RC6 (named in a diagram only) | Yes (named only, no algorithm detail given) | Not implemented - no detail was given in the slides to implement correctly; noted here per the "identify but don't silently omit" instruction |
 | Symmetric | AES | Requested explicitly (not detailed in slides) | Yes - manual, `aes_core.py` (AES-128, ECB+PKCS7) |
 | Symmetric | 3DES / Triple DES | Requested explicitly | Yes - built on `des_core.py` (EDE2/EDE3) |
 | Symmetric | XOR cipher | Requested explicitly | Yes - manual, `stream_core.py` |
 | Symmetric | RC4 | Requested explicitly | Yes - manual, `stream_core.py` |
-| Asymmetric | RSA (key generation, encryption, decryption) | Yes (detailed, worked example) | Yes - manual, `rsa_core.py` |
-| Asymmetric | Diffie-Hellman key exchange | Yes (detailed, worked example) | Not exposed as an encrypt/decrypt endpoint since DH is a *key exchange*, not a cipher - it has no ciphertext to produce. The slides' own worked example (p=23, g=9, private a/b) is pure modular exponentiation and can be added as a `/api/dh/exchange` endpoint if the front end needs it; flagged here rather than silently dropped. |
+| Asymmetric | RSA (key generation, encryption, decryption) | Yes (detailed, worked example) | Yes - manual, `rsa_core.py`; `/api/encryption/rsa/generate-keys` returns p, q, n, phi(n), e and d |
+| Asymmetric | Diffie-Hellman key exchange | Yes (detailed, worked example) | Yes - manual, `dh_core.py`; `/api/keyexchange/dh/parameters`, `/public-key`, `/shared-secret` and a two-party `/exchange`. Demo-sized primes (8-64 bits) |
+| Asymmetric | Digital Signature Standard (DSS/DSA sign and verify) | Yes | Yes - manual, `dss_core.py`; `/api/signature/dss/parameters`, `/keygen`, `/sign`, `/verify`. Simplified parameters: 16-bit q over a 32-bit p |
+| Composition | Pipeline mode (chain several algorithms in one run) | Requested explicitly | Yes - `pipeline_core.py`; `GET /api/pipeline/algorithms` and `POST /api/pipeline/run`. Each step takes the standard payload (data + key/context metadata) and returns the next one; every stage is logged |
 | Hashing | Hash function concept, use cases | Yes | N/A (concept) |
 | Hashing | MD5 (full algorithm: padding, buffers, 4 rounds of 16 steps) | Yes (detailed) | Yes - manual, `md5_core.py` |
 | Hashing | SHA-1 | Requested explicitly (slides mention it by name only) | Yes - manual, `sha1_core.py` |
@@ -63,7 +65,11 @@ API/
 ├── hashing.py           # md5/sha1/sha256 (manual) + bcrypt (library)
 ├── crack.py             # John the Ripper / Hashcat subprocess wrappers
 ├── hashescom.py          # Hashes.com API integration (crowd-sourced "already cracked" lookup)
-├── des_core.py          # manual DES (verified against FIPS 46-3 test vector)
+├── des_core.py          # manual DES (verified against FIPS 46-3 test vector) + key schedule
+├── sdes_core.py         # manual S-DES (verified against the published S-DES vectors)
+├── dh_core.py           # manual Diffie-Hellman (primes, generators, public keys, shared secret)
+├── dss_core.py          # manual DSS/DSA signatures (uses the dh_core number theory)
+├── pipeline_core.py     # pipeline engine: PipelineStep base class, step registry, stage log
 ├── aes_core.py           # manual AES-128 (verified against FIPS-197 test vector)
 ├── stream_core.py        # manual XOR and RC4
 ├── rsa_core.py           # manual RSA (prime gen, key gen, modpow)
@@ -150,7 +156,11 @@ internally to the bytes each algorithm needs.
 | POST | `/api/decryption/3des` | same shape |
 | POST | `/api/encryption/aes` | `{"data": "hi", "key": "0123456789abcdef"}` |
 | POST | `/api/decryption/aes` | `{"data": "<base64>", "key": "0123456789abcdef"}` |
-| POST | `/api/encryption/rsa/generate-keys` | `{"bits": 512}` -> `{"n": ..., "e": ..., "d": ...}` |
+| POST | `/api/encryption/des/key-schedule` | `{"key": "12345678"}` -> PC-1, C0/D0, the 16 shifts and the 16 round keys |
+| POST | `/api/encryption/sdes` | `{"data": "01110010", "key": "1010000010"}` -> 8-bit block; text input is encrypted block by block |
+| POST | `/api/decryption/sdes` | `{"data": "01110111", "key": "1010000010"}` |
+| POST | `/api/encryption/sdes/keygen` | `{}` (random key) or `{"key": "1010000010"}` -> key, P10, C0/D0, K1, K2 |
+| POST | `/api/encryption/rsa/generate-keys` | `{"bits": 512}` -> `{"p": ..., "q": ..., "n": ..., "phi": ..., "e": ..., "d": ...}` |
 | POST | `/api/encryption/rsa` | `{"data": "hi", "e": ..., "n": ...}` |
 | POST | `/api/decryption/rsa` | `{"data": "<int string>", "d": ..., "n": ...}` |
 
@@ -167,6 +177,35 @@ convenience, not a secure key-derivation function.
 | POST | `/api/hashing/sha256` | `{"data": "hi"}` |
 | POST | `/api/hashing/bcrypt` | `{"data": "hi", "rounds": 12}` |
 | POST | `/api/hashing/bcrypt/verify` | `{"data": "hi", "hash": "$2b$..."}` |
+
+### Diffie-Hellman key exchange
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/api/keyexchange/dh/parameters` | `{"bits": 16}` -> `{"p": ..., "g": ..., "bits": ...}` |
+| POST | `/api/keyexchange/dh/public-key` | `{"p": ..., "g": ..., "private_key": 6}` -> public key (a random private key is generated when it is omitted) |
+| POST | `/api/keyexchange/dh/shared-secret` | `{"p": ..., "private_key": 6, "peer_public_key": ...}` |
+| POST | `/api/keyexchange/dh/exchange` | `{"bits": 16}` -> both key pairs and both secrets, with `secrets_match` |
+
+### DSS signatures
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/api/signature/dss/parameters` | `{"q_bits": 16, "p_bits": 32}` -> `{"p": ..., "q": ..., "g": ...}` |
+| POST | `/api/signature/dss/keygen` | `{"p": ..., "q": ..., "g": ...}` (omit them to generate) -> `{"x": ..., "y": ...}` |
+| POST | `/api/signature/dss/sign` | `{"data": "Hello Lab", "p": ..., "q": ..., "g": ..., "x": ...}` -> `{"r": ..., "s": ...}` |
+| POST | `/api/signature/dss/verify` | `{"data": "Hello Lab", "p": ..., "q": ..., "g": ..., "y": ..., "r": ..., "s": ...}` -> `{"valid": true}` |
+
+### Pipeline
+
+| Method | Endpoint | Body |
+|---|---|---|
+| GET | `/api/pipeline/algorithms` | every step id, name and its parameters |
+| POST | `/api/pipeline/run` | `{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}` |
+
+The pipeline returns `output` (the last step's data), `outputs` (the named
+values, e.g. `{"ciphertext": ..., "digest": ...}`) and `stages` (input,
+output and metadata for every step).
 
 ### Cracking
 
@@ -191,6 +230,14 @@ curl -X POST http://localhost:5000/api/encryption/rsa/generate-keys \
   -H "Content-Type: application/json" \
   -d '{"bits": 512}'
 
+curl -X POST http://localhost:5000/api/encryption/sdes \
+  -H "Content-Type: application/json" \
+  -d '{"data": "01110010", "key": "1010000010"}'
+
+curl -X POST http://localhost:5000/api/pipeline/run \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Hello Lab", "steps": [{"algorithm": "des_encrypt", "params": {"key": "K1K1K1K1"}}, {"algorithm": "sha1"}]}'
+
 curl -X POST http://localhost:5000/api/crack/john \
   -H "Content-Type: application/json" \
   -d '{"hash": "5d41402abc4b2a76b9719d911017c592", "hash_type": "md5"}'
@@ -212,5 +259,8 @@ curl -X POST http://localhost:5000/api/crack/john \
 - The manual RSA here generates small (demo-sized) keys by default and is
   not constant-time - do not use it for real secrets. Use 2048+ bit keys
   and a vetted library (e.g. `cryptography`) for production RSA.
+- S-DES has 1024 possible keys and DSS runs here on a 16-bit q, so both
+  are classroom-sized: they show the structure of the real algorithms, not
+  their security. Real DSS uses a 160+ bit q and 1024+ bit p.
 - `crack.py` never builds shell command strings; it only calls
   `subprocess.run([...])` with explicit argument lists.

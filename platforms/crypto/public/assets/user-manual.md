@@ -21,7 +21,7 @@ This starts the unified Flask server hosting both the REST API and the frontend 
 ## 2. Tools Workbench Overview
 
 Navigate to **Tools** in the top navigation bar (`tools.html`) to access the interactive cryptography workbench:
-- **Sidebar**: Select any cryptographic primitive organized by category: Encoding (Hex, Base64, ASCII, URL), Encryption (XOR, RC4, DES, 3DES, AES, RSA), Hashing (MD5, SHA-1, SHA-256, bcrypt), Cracking, and File Crypto.
+- **Sidebar**: Select any cryptographic primitive organized by category: Encoding (Hex, Base64, ASCII, URL), Encryption (XOR, RC4, DES, DES round keys, 3DES, AES, S-DES, RSA, RSA key generation, Diffie-Hellman, DSS signatures), Hashing (MD5, SHA-1, SHA-256, bcrypt), Cracking, Pipeline, and File Crypto.
 - **Mode Switch**: Toggle between operations (e.g., Encode / Decode, Encrypt / Decrypt, Hash / Verify).
 - **Output → Input**: Instantly copies the current result into the input box to chain operations together.
 - **API Status**: The top bar chip monitors real-time connectivity to the local Flask backend.
@@ -69,6 +69,17 @@ Under **Crack a hash**, three dedicated modes assist with CTF challenges and aud
 
 ---
 
-## 5. Lessons & CTF Challenges
+## 5. S-DES, Key Exchange, Signatures and Pipelines
+
+- **S-DES**: simplified DES, one 8-bit block at a time with a 10-bit key. **Generate key** makes a random key (or explains the key you typed), **Encrypt** and **Decrypt** accept either a single block such as `01110010` or any text, which is processed block by block. The working (K1, K2 and every block) is printed under the form.
+- **DES round keys**: the DES key schedule step by step: PC-1, the 28-bit halves C0 and D0, all 16 left shifts and the 16 round keys produced by PC-2.
+- **Diffie-Hellman**: **Parameters** picks a demo prime p and a generator g, **Public key** turns a private key into a public key, **Shared secret** computes the shared number from the other side's public key, and **Two-party demo** runs a whole exchange for both sides.
+- **DSS signatures**: **Parameters** picks p, q and g, **Key pair** creates the private key x and public key y, **Sign** signs the message in the input box, and **Verify** checks a signature against y.
+- **RSA key generation**: produces a full key pair and shows p, q, n, phi(n), e and d.
+- **Pipeline**: chain algorithms in one run. Pick a step, add it, fill in its parameters, then press **Run pipeline**. Every step receives the previous step's output plus the key/context metadata, and the stage log shows each step's input, output and metadata. **Load DES -> SHA-1 example** fills in the example from the project brief: `Hello Lab` -> DES encrypt with K1 -> SHA-1 over the ciphertext, returning `{ciphertext, digest}`.
+
+---
+
+## 6. Lessons & CTF Challenges
 
 Click **Encoding**, **Encryption**, or **Hashing** in the top navigation bar to explore interactive lessons. Read historical context and algorithm specifications, solve comprehension checkpoints, and solve end-of-module CTF challenges by recovering secret flags in the `flag{...}` format. Mark each lesson complete to track your overall curriculum progress.
