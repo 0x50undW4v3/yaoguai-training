@@ -4,7 +4,11 @@
    ============================================================ */
 
 const T = CryptoAPI;
-const KEY  = { id: "key",  label: "Key",  placeholder: "secret key" };
+/* A key field that can also be filled for you. `gen` names the key the backend
+   makes for that field (DES odd parity, AES 16 bytes, S-DES 10 bits, ...), and
+   `genFields` lists the fields one press fills, because 3DES needs three
+   independent keys at once. A field without `gen` is typed by hand only. */
+const KEY = (gen) => ({ id: "key", label: "Key", placeholder: "secret key", gen });
 const asText = (v) => Array.isArray(v) ? v.join(", ") : (typeof v === "boolean" ? String(v) : v);
 
 /* Each tool: modes[] with run(input, params) -> API promise, and endpoint text. */
@@ -28,38 +32,39 @@ const TOOLS = [
       { name: "Decode", endpoint: "/api/encoding/url/decode", run: (i) => T.encoding.urlDecode(i) } ] },
 
   { group: "Encryption" },
-  { id: "xor", name: "XOR", desc: "Repeating-key XOR. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+  { id: "xor", name: "XOR", desc: "Repeating-key XOR. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY("xor")],
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/xor", run: (i, p) => T.encryption.xor(i, p.key) },
       { name: "Decrypt", endpoint: "/api/decryption/xor", run: (i, p) => T.decryption.xor(i.trim(), p.key) } ] },
-  { id: "rc4", name: "RC4", desc: "Stream cipher. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+  { id: "rc4", name: "RC4", desc: "Stream cipher. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY("rc4")],
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/rc4", run: (i, p) => T.encryption.rc4(i, p.key) },
       { name: "Decrypt", endpoint: "/api/decryption/rc4", run: (i, p) => T.decryption.rc4(i.trim(), p.key) } ] },
-  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Every run also prints the 16 round keys this key produces. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Every run also prints the 16 round keys this key produces. Switch on the round trace to see each of the 16 rounds bit by bit. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY("des")],
     modes: [
-      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => withDesSchedule("Encrypt", p.key, () => T.encryption.des(i, p.key)) },
+      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => withDesSchedule("Encrypt", p.key, () => T.encryption.des(i, p.key),
+          () => (state.showRounds && i.trim() ? T.encryption.desTrace(i, p.key) : null)) },
       { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => withDesSchedule("Decrypt", p.key, () => T.decryption.des(i.trim(), p.key)) } ] },
   { id: "des-keys", name: "DES round keys", desc: "The DES key schedule step by step: one 8-byte key, PC-1, the two 28-bit halves, all 16 left shifts and PC-2.",
-    params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678" } ],
+    params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678", gen: "des" } ],
     modes: [
       { name: "Key schedule", endpoint: "/api/encryption/des/key-schedule", needsInput: false,
         run: (i, p) => T.encryption.desKeySchedule(p.deskey).then(fmtDesSchedule) } ] },
   { id: "3des", name: "Triple DES", desc: "DES applied three times. Leave key 3 empty to reuse key 1.",
-    params: [ { id: "key1", label: "Key 1", placeholder: "first key" }, { id: "key2", label: "Key 2", placeholder: "second key" }, { id: "key3", label: "Key 3 (optional)", placeholder: "third key", optional: true } ],
+    params: [ { id: "key1", label: "Key 1", placeholder: "first key", gen: "3des", genFields: ["key1", "key2", "key3"] }, { id: "key2", label: "Key 2", placeholder: "second key" }, { id: "key3", label: "Key 3 (optional)", placeholder: "third key", optional: true } ],
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/3des", run: (i, p) => T.encryption.des3(i, p.key1, p.key2, p.key3 || undefined) },
       { name: "Decrypt", endpoint: "/api/decryption/3des", run: (i, p) => T.decryption.des3(i.trim(), p.key1, p.key2, p.key3 || undefined) } ] },
-  { id: "aes", name: "AES-128", desc: "Modern block cipher. The key is padded or cut to 16 bytes. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+  { id: "aes", name: "AES-128", desc: "Modern block cipher. The key is padded or cut to 16 bytes. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY("aes")],
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/aes", run: (i, p) => T.encryption.aes(i, p.key) },
       { name: "Decrypt", endpoint: "/api/decryption/aes", run: (i, p) => T.decryption.aes(i.trim(), p.key) } ] },
-  { id: "sdes", name: "S-DES", desc: "Simplified DES: one 8-bit block, a 10-bit key and two rounds. Enter a block such as 01110010 for the textbook result, or any text to run it block by block.",
-    params: [ { id: "sdes_key", label: "10-bit key (binary, decimal or text)", placeholder: "1010000010" } ],
+  { id: "sdes", name: "S-DES", desc: "Simplified DES: one 8-bit block, a 10-bit key and two rounds. Enter a block such as 01110010 for the textbook result, or any text to run it block by block. Switch on the round trace to see IP, fK1, SW, fK2 and IP^-1.",
+    params: [ { id: "sdes_key", label: "10-bit key (binary, decimal or text)", placeholder: "1010000010", gen: "sdes" } ],
     modes: [
       { name: "Encrypt", endpoint: "/api/encryption/sdes", inputLabel: "Plaintext or one 8-bit block",
         placeholder: "01110010, or any text such as Hello Lab",
-        run: (i, p) => T.encryption.sdes(i, p.sdes_key).then(fmtSdesEncrypt) },
+        run: (i, p) => withSdesTrace(i, p.sdes_key) },
       { name: "Decrypt", endpoint: "/api/decryption/sdes", inputLabel: "Ciphertext or one 8-bit block",
         placeholder: "01110111, or Base64 / hex ciphertext",
         run: (i, p) => T.decryption.sdes(i.trim(), p.sdes_key).then(fmtSdesDecrypt) },
@@ -162,10 +167,10 @@ const TOOLS = [
 
   { group: "File Crypto" },
   { id: "file-encrypt", name: "File Encrypt", custom: "file-encrypt",
-    desc: "Upload a .txt file and encrypt it. DES: download the encrypted file and remember your key. Hybrid RSA+DES: a random session key is generated, encrypted with your RSA public key, and bundled separately — you need your private key (d) to decrypt later.",
+    desc: "Upload any file — .txt, .pdf, .png, .docx, anything up to 1 MB — and encrypt it as raw bytes. DES: download the encrypted file and remember your key; the original name travels inside it, so decryption gives the file back under the same name. Hybrid RSA+DES: a random session key is generated, encrypted with your RSA public key, and bundled separately — you need your private key (d) to decrypt later.",
     modes: [] },
   { id: "file-decrypt", name: "File Decrypt", custom: "file-decrypt",
-    desc: "Upload an encrypted file and recover the original. DES: provide the same key used to encrypt. Hybrid: provide the encrypted session key, your RSA private exponent d, and modulus n.",
+    desc: "Upload an encrypted file and recover the original, byte for byte and under the name it had. DES: provide the same key used to encrypt. Hybrid: provide the encrypted session key, your RSA private exponent d, and modulus n.",
     modes: [] },
 ];
 
@@ -173,7 +178,7 @@ const $ = (id) => document.getElementById(id);
 const els = { list: $("tools-list"), title: $("tool-title"), desc: $("tool-desc"), modes: $("mode-switch"),
   input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn"),
   raw: $("raw-response"), rawEndpoint: $("raw-endpoint"), rawJson: $("raw-json") };
-const state = { tool: null, mode: 0, values: {}, rsaMode: "text", chainable: null };
+const state = { tool: null, mode: 0, values: {}, rsaMode: "text", chainable: null, showRounds: false };
 const byId = (id) => TOOLS.find(t => t.id === id);
 
 /* ---------- Download: save what the output box holds as a .txt file ---------- */
@@ -228,6 +233,63 @@ function saveBlob(blob, filename){
 }
 
 function setMsg(text, kind){ els.msg.textContent = text || ""; els.msg.className = "tool-msg" + (kind ? " " + kind : ""); }
+
+/* ---------- Generate key: a random key in the shape one tool needs ---------- */
+/* The key is made by the backend, not here: DES needs an odd parity bit in
+   every byte, S-DES needs exactly 10 bits and AES-128 needs 16 bytes, and those
+   rules belong with the ciphers. This button only asks for a key, puts it in
+   the field(s) and says what it made. Nothing else about the tool changes: a
+   key you typed works exactly as before. */
+function generateKeyButton(algorithm, fill){
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-ghost btn-sm key-gen";
+  button.textContent = "Generate key";
+  button.title = "Fill the key field with a random key in the shape this tool needs";
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const made = await T.keys.generate(algorithm);
+      fill(made);
+      setMsg(made.note, "ok");
+      renderRaw();   // the key request is the last thing the API answered
+    } catch (err){
+      setMsg(err.message || "Could not generate a key.", "bad");
+    }
+    button.disabled = false;
+  });
+  return button;
+}
+
+/* Put the button in the field's own row, so it sits beside the field it fills. */
+function addKeyButton(input, algorithm, fill){
+  const row = document.createElement("div");
+  row.className = "key-row";
+  input.parentNode.insertBefore(row, input);
+  row.append(input, generateKeyButton(algorithm, fill));
+  return row;
+}
+
+/* The workbench keeps every field value in state.values, keyed by the param id. */
+function fillParamFields(fieldIds, made){
+  fieldIds.forEach((id, i) => {
+    const value = made.keys[i] != null ? made.keys[i] : made.key;
+    state.values[id] = value;
+    const field = $("p-" + id);
+    if (field) field.value = value;
+  });
+}
+
+/* The file tools keep their keys in their own state fields, one per input. */
+function attachKeyGen(inputs, algorithm, stateKeys){
+  addKeyButton(inputs[0], algorithm, (made) => {
+    stateKeys.forEach((name, i) => {
+      const value = made.keys[i] != null ? made.keys[i] : made.key;
+      state[name] = value;
+      if (inputs[i]) inputs[i].value = value;
+    });
+  });
+}
 
 /* ---------- raw response: the full JSON the API sent back ---------- */
 function hideRaw(){
@@ -421,7 +483,7 @@ function renderFileEncryptUI() {
   // 3. File Input
   const fileWrap = document.createElement("div");
   const fileLabel = document.createElement("label");
-  fileLabel.textContent = "Select file to process (max 1 MB)";
+  fileLabel.textContent = "Select file to process (any file type, max 1 MB)";
   fileLabel.style.display = "block";
   fileLabel.style.marginBottom = "6px";
   fileLabel.style.fontSize = "12.5px";
@@ -430,7 +492,9 @@ function renderFileEncryptUI() {
   const fileInput = document.createElement("input");
   fileInput.type = "file";
   fileInput.id = "file-upload";
-  fileInput.accept = ".txt,*/*";
+  // Any file: the bytes are what get encrypted, so a .pdf, a .png or a .docx
+  // works exactly like a .txt.
+  fileInput.accept = "*/*";
 
   const fileInfo = document.createElement("div");
   fileInfo.style.fontSize = "13px";
@@ -458,6 +522,7 @@ function renderFileEncryptUI() {
       <input type="text" id="file-key" placeholder="e.g. secret8k" spellcheck="false" value="${state.fileDesKey || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileDesKey = inp.value; });
+      attachKeyGen([inp], "des", ["fileDesKey"]);
       container.appendChild(w);
     } else if (activeAlgo === "aes") {
       const w = document.createElement("div");
@@ -465,6 +530,7 @@ function renderFileEncryptUI() {
       <input type="text" id="file-key" placeholder="e.g. secret16bytekey!" spellcheck="false" value="${state.fileAesKey || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileAesKey = inp.value; });
+      attachKeyGen([inp], "aes", ["fileAesKey"]);
       container.appendChild(w);
     } else if (activeAlgo === "3des") {
       const w = document.createElement("div");
@@ -482,6 +548,8 @@ function renderFileEncryptUI() {
       w.querySelector("#file-k1").addEventListener("input", (e) => { state.file3DesK1 = e.target.value; });
       w.querySelector("#file-k2").addEventListener("input", (e) => { state.file3DesK2 = e.target.value; });
       w.querySelector("#file-k3").addEventListener("input", (e) => { state.file3DesK3 = e.target.value; });
+      attachKeyGen([w.querySelector("#file-k1"), w.querySelector("#file-k2"), w.querySelector("#file-k3")],
+        "3des", ["file3DesK1", "file3DesK2", "file3DesK3"]);
       container.appendChild(w);
     } else if (activeAlgo === "rc4") {
       const w = document.createElement("div");
@@ -489,6 +557,7 @@ function renderFileEncryptUI() {
       <input type="text" id="file-key" placeholder="stream cipher key" spellcheck="false" value="${state.fileRc4Key || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileRc4Key = inp.value; });
+      attachKeyGen([inp], "rc4", ["fileRc4Key"]);
       container.appendChild(w);
     } else if (activeAlgo === "xor") {
       const w = document.createElement("div");
@@ -496,6 +565,7 @@ function renderFileEncryptUI() {
       <input type="text" id="file-key" placeholder="repeating xor key" spellcheck="false" value="${state.fileXorKey || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileXorKey = inp.value; });
+      attachKeyGen([inp], "xor", ["fileXorKey"]);
       container.appendChild(w);
     } else if (activeAlgo === "hybrid") {
       const w = document.createElement("div");
@@ -918,6 +988,7 @@ function renderFileDecryptUI() {
       <input type="text" id="file-dec-key" placeholder="same key used for encryption" spellcheck="false" value="${state.fileDecDesKey || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileDecDesKey = inp.value; });
+      attachKeyGen([inp], "des", ["fileDecDesKey"]);
       container.appendChild(w);
     } else if (activeAlgo === "aes") {
       const w = document.createElement("div");
@@ -925,6 +996,7 @@ function renderFileDecryptUI() {
       <input type="text" id="file-dec-key" placeholder="same key used for encryption" spellcheck="false" value="${state.fileDecAesKey || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileDecAesKey = inp.value; });
+      attachKeyGen([inp], "aes", ["fileDecAesKey"]);
       container.appendChild(w);
     } else if (activeAlgo === "3des") {
       const w = document.createElement("div");
@@ -942,6 +1014,8 @@ function renderFileDecryptUI() {
       w.querySelector("#file-dec-k1").addEventListener("input", (e) => { state.fileDec3DesK1 = e.target.value; });
       w.querySelector("#file-dec-k2").addEventListener("input", (e) => { state.fileDec3DesK2 = e.target.value; });
       w.querySelector("#file-dec-k3").addEventListener("input", (e) => { state.fileDec3DesK3 = e.target.value; });
+      attachKeyGen([w.querySelector("#file-dec-k1"), w.querySelector("#file-dec-k2"), w.querySelector("#file-dec-k3")],
+        "3des", ["fileDec3DesK1", "fileDec3DesK2", "fileDec3DesK3"]);
       container.appendChild(w);
     } else if (activeAlgo === "rc4") {
       const w = document.createElement("div");
@@ -949,6 +1023,7 @@ function renderFileDecryptUI() {
       <input type="text" id="file-dec-key" placeholder="same key used for encryption" spellcheck="false" value="${state.fileDecRc4Key || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileDecRc4Key = inp.value; });
+      attachKeyGen([inp], "rc4", ["fileDecRc4Key"]);
       container.appendChild(w);
     } else if (activeAlgo === "xor") {
       const w = document.createElement("div");
@@ -956,6 +1031,7 @@ function renderFileDecryptUI() {
       <input type="text" id="file-dec-key" placeholder="same key used for encryption" spellcheck="false" value="${state.fileDecXorKey || ""}">`;
       const inp = w.querySelector("input");
       inp.addEventListener("input", () => { state.fileDecXorKey = inp.value; });
+      attachKeyGen([inp], "xor", ["fileDecXorKey"]);
       container.appendChild(w);
     } else if (activeAlgo === "hybrid") {
       const w = document.createElement("div");
@@ -1163,6 +1239,31 @@ function rsaModeRow(){
   return wrap;
 }
 
+/* ---------- the round trace switch ---------- */
+/* DES and S-DES can print every intermediate value of their first block. It is
+   off by default: sixteen rounds of bit strings is a lot of text, and most runs
+   only want the ciphertext. The switch is a setting, so Clear leaves it alone. */
+function roundTraceRow(){
+  const wrap = document.createElement("div");
+  wrap.className = "param param-full";
+  const lab = document.createElement("label");
+  lab.className = "param-check";
+  lab.htmlFor = "round-trace";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.id = "round-trace";
+  box.checked = !!state.showRounds;
+  box.addEventListener("change", () => {
+    state.showRounds = box.checked;
+    setMsg(box.checked ? "The intermediate rounds will be printed under the form." : "", box.checked ? "ok" : "");
+  });
+  const text = document.createElement("span");
+  text.textContent = "Show the intermediate rounds (every step of the first block, bit by bit)";
+  lab.append(box, text);
+  wrap.appendChild(lab);
+  return wrap;
+}
+
 function renderParams(){
   const defs = currentParams();
   els.params.innerHTML = "";
@@ -1198,7 +1299,11 @@ function renderParams(){
           localStorage.setItem(storageKey, inp.value);
       });
     }
-    wrap.append(lab, inp); els.params.appendChild(wrap);
+    wrap.append(lab, inp);
+    // A key field gets a Generate key button beside it. One press fills every
+    // field the key belongs to: 3DES fills all three keys at once.
+    if (p.gen) addKeyButton(inp, p.gen, (made) => fillParamFields(p.genFields || [p.id], made));
+    els.params.appendChild(wrap);
   });
   if (state.tool.custom === "rsa"){
     const row = document.createElement("div"); row.className = "param param-full";
@@ -1230,6 +1335,10 @@ function renderParams(){
     });
     row.append(bits, b); els.params.appendChild(row);
   }
+  // DES and S-DES only: the round trace switch belongs to their Encrypt mode.
+  const mode = state.tool.modes && state.tool.modes[state.mode];
+  if ((state.tool.id === "des" || state.tool.id === "sdes") && mode && mode.name === "Encrypt")
+    els.params.appendChild(roundTraceRow());
 }
 
 function renderModes(){
@@ -1359,6 +1468,9 @@ function showDetail(text){
   if (!box) return;
   box.textContent = text || "";
   box.hidden = !text;
+  // New working starts at its first line: a long trace is read from the top, and
+  // the panel would otherwise keep the scroll position of the run before it.
+  box.scrollTop = 0;
 }
 
 /* ---------- S-DES ---------- */
@@ -1423,17 +1535,96 @@ function fmtDesSchedule(r){
    printed by the same formatter, so the two tools can never disagree. The
    key-schedule call runs first, which leaves the DES response as the raw
    response block under the output. */
-async function withDesSchedule(label, key, runCipher){
+async function withDesSchedule(label, key, runCipher, runTrace){
+  // The trace, when it is switched on, is fetched before the cipher runs so the
+  // cipher's own response is the one left in the raw-response block.
+  const trace = runTrace ? await runTrace() : null;
   const schedule = await T.encryption.desKeySchedule(key);
   const result = await runCipher();
   const fmt = fmtDesSchedule(schedule);
+  // The trace goes first when it is on: it is what the switch asked for, and it
+  // is read from the top, before the key schedule it belongs to.
+  const rows = trace ? [fmtDesTrace(trace), "", `DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail]
+                     : [`DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail];
   return {
     output: `${result}\n\n${fmt.output}`,
-    detail: [`DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail].join("\n"),
+    detail: rows.join("\n"),
     // Only the ciphertext/plaintext is chainable: "Output -> Input" must not
     // paste the round keys into the input box.
     chain: result,
   };
+}
+
+/* ---------- the round trace: every intermediate value of the first block ---------- */
+function fmtDesTrace(t){
+  const blockHex = t.block_bytes.map(b => b.toString(16).padStart(2, "0")).join(" ");
+  const rows = [
+    `round trace - block ${t.block_index} of ${t.block_count} (bytes ${blockHex})`,
+    "Each line is a bit string: 32 bits for a half, 48 for the expanded half, 4 per S-box.",
+    "",
+    `IP(block)  ${t.ip}`,
+    `L0         ${t.l0}`,
+    `R0         ${t.r0}`,
+  ];
+  t.rounds.forEach(r => {
+    rows.push("");
+    rows.push(`round ${String(r.round).padStart(2)}   K${r.round} = ${r.key}`);
+    rows.push(`  L(${r.round - 1})      ${r.l_before}`);
+    rows.push(`  R(${r.round - 1})      ${r.r_before}`);
+    rows.push(`  E(R)       ${r.expanded}`);
+    rows.push(`  E(R) ^ K   ${r.xored}`);
+    // Four S-box lookups a line, so each box's bits stay readable.
+    const boxes = r.sboxes.map(s => `S${s.box} ${s.output} (row ${s.row}, col ${s.column})`);
+    rows.push(`  S-boxes    ${boxes.slice(0, 4).join("  ")}`);
+    rows.push(`             ${boxes.slice(4).join("  ")}`);
+    rows.push(`  S output   ${r.substituted}`);
+    rows.push(`  f(R, K)    ${r.f}`);
+    rows.push(`  L(${r.round})      ${r.l_after}`);
+    rows.push(`  R(${r.round})      ${r.r_after}`);
+  });
+  rows.push("");
+  rows.push(`R16 L16    ${t.preoutput}   (the halves swap one last time)`);
+  rows.push(`IP^-1      ${t.cipher}   = ciphertext block ${t.block_index}`);
+  return rows.join("\n");
+}
+
+/* ---------- S-DES: IP, fK1, SW, fK2, IP^-1 ---------- */
+async function withSdesTrace(input, key){
+  const trace = (state.showRounds && input.trim()) ? await T.encryption.sdesTrace(input, key) : null;
+  const result = await T.encryption.sdes(input, key);
+  const fmt = fmtSdesEncrypt(result);
+  const rows = [fmt.detail];
+  if (trace) rows.push("", fmtSdesTrace(trace));
+  return { output: fmt.output, detail: rows.join("\n") };
+}
+
+function fmtSdesTrace(t){
+  const boxLine = (f) => f.sboxes.map(s => `S${s.box} ${s.output} (row ${s.row}, col ${s.column})`).join("  ");
+  const stage = (title, round, index) => [
+    "",
+    `${title}  (K${index} = ${round.key})`,
+    `  R          ${round.r_before}`,
+    `  E/P(R)     ${round.f.expanded}`,
+    `  E/P ^ K    ${round.f.xored}`,
+    `  S-boxes    ${boxLine(round.f)}  ->  ${round.f.substituted}`,
+    `  P4         ${round.f.f}`,
+    `  L ^ f      ${round.l_before} ^ ${round.f.f} = ${round.l_after}`,
+    `  result     L ${round.l_after}   R ${round.r_after}`,
+  ];
+  const rows = [
+    `round trace - block ${t.block_index} of ${t.block_count} (the first 8 bits)`,
+    `key: ${t.key}   K1: ${t.k1}   K2: ${t.k2}`,
+    "",
+    `plaintext  ${t.plain}`,
+    `IP         ${t.ip}   ->  L0 ${t.l0}   R0 ${t.r0}`,
+  ];
+  rows.push(...stage("fK1", t.round1, 1));
+  rows.push("", `SW         ${t.sw.input}  ->  left ${t.sw.left}   right ${t.sw.right}   (the two halves swap)`);
+  rows.push(...stage("fK2", t.round2, 2));
+  rows.push("",
+    `preoutput  L ${t.preoutput.slice(0, 4)}   R ${t.preoutput.slice(4)}`,
+    `IP^-1      ${t.cipher}   = ciphertext block ${t.block_index}`);
+  return rows.join("\n");
 }
 
 /* ---------- Diffie-Hellman ---------- */
@@ -1799,6 +1990,22 @@ function pipeSourceSelect(index, step){
   return wrap;
 }
 
+/* Pipeline steps that take a key get the same Generate key button as the tools
+   page: which key to make, and the fields one press fills. The RSA steps are
+   left alone, because their n, e and d come from RSA key generation. */
+const PIPE_KEYGEN = {
+  des_encrypt:   { algo: "des",  fields: ["key"] },
+  des_decrypt:   { algo: "des",  fields: ["key"] },
+  "3des_encrypt": { algo: "3des", fields: ["key1", "key2", "key3"] },
+  "3des_decrypt": { algo: "3des", fields: ["key1", "key2", "key3"] },
+  sdes_encrypt:  { algo: "sdes", fields: ["key"] },
+  sdes_decrypt:  { algo: "sdes", fields: ["key"] },
+  aes_encrypt:   { algo: "aes",  fields: ["key"] },
+  aes_decrypt:   { algo: "aes",  fields: ["key"] },
+  rc4:           { algo: "rc4",  fields: ["key"] },
+  xor:           { algo: "xor",  fields: ["key"] },
+};
+
 function pipeCard(step, index){
   const def = pipeDef(step.algorithm);
   const card = pipeNode("div", "pipe-step" + (step.error ? " pipe-step-bad" : ""));
@@ -1823,8 +2030,19 @@ function pipeCard(step, index){
       input.type = "text";
       input.value = step.params[p.id] != null ? step.params[p.id] : "";
       input.placeholder = p.placeholder || "";
+      input.dataset.pipeParam = p.id;
       input.addEventListener("input", () => { step.params[p.id] = input.value; });
       wrap.appendChild(input);
+      const gen = PIPE_KEYGEN[step.algorithm];
+      if (gen && gen.fields[0] === p.id)
+        addKeyButton(input, gen.algo, (made) => {
+          gen.fields.forEach((field, i) => {
+            const value = made.keys[i] != null ? made.keys[i] : made.key;
+            step.params[field] = value;
+            const fieldInput = card.querySelector('[data-pipe-param="' + field + '"]');
+            if (fieldInput) fieldInput.value = value;
+          });
+        });
       grid.appendChild(wrap);
     });
     card.appendChild(grid);

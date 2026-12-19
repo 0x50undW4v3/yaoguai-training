@@ -7,9 +7,10 @@ import base64
 import os
 
 from stream_core import xor_crypt_bytes, rc4_crypt_bytes
-from des_core import des_encrypt_bytes
+from des_core import des_encrypt_bytes, des_decrypt_bytes, des_decrypt_bytes_strict
 from aes_core import aes_encrypt_bytes
 from rsa_core import rsa_encrypt_int, text_to_int, generate_keypair
+import des_core
 import rsa_core
 import sdes_core
 
@@ -40,19 +41,107 @@ def des_encrypt(data: str, key: str) -> str:
     return _b64(des_encrypt_bytes(data.encode("utf-8"), key8))
 
 
-def des_encrypt_file_bytes(data: bytes, key: str) -> bytes:
-    """Encrypt raw bytes with DES; return raw encrypted bytes. Used by file routes."""
+# ---------------------------------------------------------------- DES FILES
+# A DES-encrypted file is not just raw ciphertext any more: it carries the
+# original file name, so the round trip can put the name back on the file it
+# restores, and a wrong key can be reported instead of quietly handing back
+# garbage.
+#
+#   YGDES1\n | DES(payload)          the whole file
+#   payload = YGDESF1 | name_len (1 byte) | name (utf-8) | the file's bytes
+#
+# The name travels inside the encryption, not in front of it, so it does not
+# leak to anyone holding the encrypted file. The leading magic marks the new
+# shape; a file with no magic is the plain ciphertext this app wrote before and
+# still decrypts, so nothing already downloaded stops working.
+FILE_MAGIC = b"YGDES1\n"
+PAYLOAD_MAGIC = b"YGDESF1"
+MAX_STORED_NAME = 200
+
+
+def _pack_file(payload: bytes, key8: bytes) -> bytes:
+    return FILE_MAGIC + des_encrypt_bytes(payload, key8)
+
+
+def des_encrypt_file_bytes(data: bytes, key: str, original_name: str = None) -> bytes:
+    """Encrypt raw bytes with DES; return the file bytes to save.
+
+    With `original_name`, the result is a container that remembers the name so
+    decryption can restore it. Without it, plain ciphertext, which is what the
+    callers that only need the ciphertext (the hybrid route's own tests, older
+    code) expect.
+    """
     key8 = _normalize_key(key, 8)
-    return des_encrypt_bytes(data, key8)
+    if original_name is None:
+        return des_encrypt_bytes(data, key8)
+    name = (original_name or "").encode("utf-8")[:MAX_STORED_NAME]
+    payload = PAYLOAD_MAGIC + bytes([len(name)]) + name + data
+    return _pack_file(payload, key8)
+
+
+def des_decrypt_file(data: bytes, key: str):
+    """Decrypt a DES file. Returns (plaintext bytes, original name or None).
+
+    Raises ValueError with a sentence a person can act on when the key is wrong
+    or the file was damaged; the route turns that into the error the page shows.
+    """
+    key8 = _normalize_key(key, 8)
+    if data[:len(FILE_MAGIC)] == FILE_MAGIC:
+        ciphertext = data[len(FILE_MAGIC):]
+        if not ciphertext:
+            raise ValueError("This file holds no encrypted data: it is empty or was cut short.")
+        if len(ciphertext) % 8:
+            raise ValueError("Wrong key or damaged file: the encrypted data is not a whole "
+                             "number of 8-byte DES blocks.")
+        try:
+            payload = des_decrypt_bytes_strict(ciphertext, key8)
+        except ValueError:
+            raise ValueError("Wrong key, or the file was damaged: the decrypted padding "
+                             "does not check out. DES has no way to tell the two apart.")
+        if payload[:len(PAYLOAD_MAGIC)] != PAYLOAD_MAGIC or len(payload) <= len(PAYLOAD_MAGIC):
+            raise ValueError("Wrong key, or the file was damaged: the decrypted data does "
+                             "not check out. DES has no way to tell the two apart.")
+        rest = payload[len(PAYLOAD_MAGIC):]
+        name_len = rest[0]
+        if len(rest) < 1 + name_len:
+            raise ValueError("Wrong key, or the file was damaged: the stored file name does "
+                             "not check out.")
+        stored = rest[1:1 + name_len].decode("utf-8", "replace")
+        return rest[1 + name_len:], (stored or None)
+
+    # A file from before the container existed: raw DES blocks, no name.
+    if not data or len(data) % 8:
+        raise ValueError("Wrong key or damaged file: this is not a DES-encrypted file, or "
+                         "its length is not a whole number of 8-byte blocks.")
+    return des_decrypt_bytes(data, key8), None
 
 
 def des_decrypt_file_bytes(data: bytes, key: str) -> bytes:
-    """Decrypt raw DES-encrypted bytes; return raw plaintext bytes. Used by file routes."""
-    if not data or len(data) % 8 != 0:
-        raise ValueError("Malformed ciphertext: file length must be a non-zero multiple of 8 bytes.")
-    from des_core import des_decrypt_bytes as _dec
+    """Decrypt a DES file and return only the plaintext bytes."""
+    return des_decrypt_file(data, key)[0]
+
+
+def des_encrypt_trace(data: str, key: str) -> dict:
+    """The intermediate rounds of the first DES block of this input.
+
+    DES runs block by block; printing all 16 rounds for every block of a long
+    text would bury the page, so the first block is traced and the answer says
+    how many blocks the input has.
+    """
     key8 = _normalize_key(key, 8)
-    return _dec(data, key8)
+    subkeys = des_core.generate_subkeys(des_core._bytes_to_bits(key8))
+    padded = des_core._pad((data or "").encode("utf-8"))
+    first = padded[:8]
+    trace = des_core.encrypt_block_trace(des_core._bytes_to_bits(first), subkeys)
+    return {
+        "key_hex": key8.hex(),
+        "key_bytes": list(key8),
+        "subkeys": subkeys,
+        "block_count": len(padded) // 8,
+        "block_index": 1,
+        "block_bytes": list(first),
+        **trace,
+    }
 
 
 def aes_encrypt_file_bytes(data: bytes, key: str) -> bytes:
@@ -204,6 +293,29 @@ def sdes_encrypt_detailed(data: str, key: str) -> dict:
 def sdes_encrypt(data: str, key: str) -> str:
     """The ciphertext as a single string (binary block or Base64 text)."""
     return sdes_encrypt_detailed(data, key)["ciphertext"]
+
+
+def sdes_encrypt_trace(data: str, key: str) -> dict:
+    """The intermediate stages of the first S-DES block of this input.
+
+    One 8-bit block is IP, fK1, SW, fK2 and IP^-1; text is encrypted byte by
+    byte, so the first byte is traced and the answer says how many there are.
+    """
+    key_bits = sdes_core.normalize_key_bits(key)
+    text = (data or "").strip()
+    if sdes_core.is_block_bits(text):
+        blocks = [text]
+        mode = "binary"
+    else:
+        if len(data or "") > SDES_MAX_CHARS:
+            raise ValueError(f"S-DES is a teaching cipher: keep the text under {SDES_MAX_CHARS} characters.")
+        blocks = [f"{byte:08b}" for byte in (data or "").encode("utf-8")]
+        mode = "text"
+    if not blocks:
+        raise ValueError("Enter a block or some text to trace.")
+    trace = sdes_core.encrypt_block_trace(blocks[0], key_bits)
+    return {"mode": mode, "key": key_bits, "block_count": len(blocks),
+            "block_index": 1, **trace}
 
 
 def aes_encrypt(data: str, key: str) -> str:

@@ -180,6 +180,25 @@ def _feistel(right32: str, subkey48: str) -> str:
     return _permute(substituted, P)          # 32 bits
 
 
+def _feistel_trace(right32: str, subkey48: str) -> dict:
+    """The feistel function again, but keeping every intermediate value so a
+    learner can follow one round: E(R), E(R) XOR K, each S-box lookup and the
+    P permutation."""
+    expanded = _permute(right32, E)
+    xored = _xor(expanded, subkey48)
+    boxes = []
+    for index in range(8):
+        block = xored[index * 6:(index + 1) * 6]
+        row = int(block[0] + block[5], 2)
+        column = int(block[1:5], 2)
+        value = S_BOXES[index][row][column]
+        boxes.append({"box": index + 1, "input": block, "row": row,
+                      "column": column, "value": value, "output": f"{value:04b}"})
+    substituted = "".join(box["output"] for box in boxes)
+    return {"expanded": expanded, "xored": xored, "sboxes": boxes,
+            "substituted": substituted, "f": _permute(substituted, P)}
+
+
 def _des_block(block_bits64: str, subkeys, decrypt: bool) -> str:
     bits = _permute(block_bits64, IP)
     left, right = bits[:32], bits[32:]
@@ -190,6 +209,49 @@ def _des_block(block_bits64: str, subkeys, decrypt: bool) -> str:
         right = new_right
     combined = right + left  # note the final swap
     return _permute(combined, IP_INV)
+
+
+def encrypt_block_trace(block_bits64: str, subkeys) -> dict:
+    """One DES block, reported round by round.
+
+    Returns the initial permutation, L0/R0, and for each of the 16 rounds the
+    values either side of it (L(i-1), R(i-1)), the expanded E(R), the round key,
+    the XOR, every S-box lookup, the P permutation, f(R, K) and the resulting
+    L(i), R(i). The final value is the ciphertext block, so the trace can be
+    checked against the output box.
+    """
+    if len(block_bits64) != 64 or any(ch not in "01" for ch in block_bits64):
+        raise ValueError("DES block must be 64 bits")
+    bits = _permute(block_bits64, IP)
+    left, right = bits[:32], bits[32:]
+    rounds = []
+    for index, subkey in enumerate(subkeys):
+        work = _feistel_trace(right, subkey)
+        new_right = _xor(left, work["f"])
+        rounds.append({
+            "round": index + 1,
+            "key": subkey,
+            "l_before": left,
+            "r_before": right,
+            "expanded": work["expanded"],
+            "xored": work["xored"],
+            "sboxes": work["sboxes"],
+            "substituted": work["substituted"],
+            "f": work["f"],
+            "l_after": right,
+            "r_after": new_right,
+        })
+        left, right = right, new_right
+    combined = right + left  # the final swap
+    return {
+        "plain": block_bits64,
+        "ip": bits,
+        "l0": bits[:32],
+        "r0": bits[32:],
+        "rounds": rounds,
+        "preoutput": combined,
+        "cipher": _permute(combined, IP_INV),
+    }
 
 
 def _pad(data: bytes) -> bytes:
@@ -215,11 +277,33 @@ def des_encrypt_bytes(data: bytes, key8: bytes) -> bytes:
     return bytes(out)
 
 
-def des_decrypt_bytes(data: bytes, key8: bytes) -> bytes:
+def _decrypt_blocks(data: bytes, key8: bytes) -> bytes:
+    """Decrypt whole blocks and leave the padding on, so a caller can check it."""
     key_bits = _bytes_to_bits(key8)
     subkeys = generate_subkeys(key_bits)
     out = bytearray()
     for i in range(0, len(data), 8):
         block = _bytes_to_bits(data[i:i + 8])
         out += _bits_to_bytes(_des_block(block, subkeys, decrypt=True))
-    return _unpad(bytes(out))
+    return bytes(out)
+
+
+def des_decrypt_bytes(data: bytes, key8: bytes) -> bytes:
+    return _unpad(_decrypt_blocks(data, key8))
+
+
+def des_decrypt_bytes_strict(data: bytes, key8: bytes) -> bytes:
+    """Decrypt and check the PKCS#7 padding instead of trusting it.
+
+    des_decrypt_bytes() keeps a pad byte that looks wrong, which is right for a
+    text tool (the plaintext may not have been padded by us). A file, though, was
+    always padded by _pad(), so a pad that does not check out means the key is
+    wrong or the file was damaged, and the caller gets told so.
+    """
+    if not data or len(data) % 8:
+        raise ValueError("the ciphertext is not a whole number of 8-byte blocks")
+    plain = _decrypt_blocks(data, key8)
+    pad_len = plain[-1]
+    if pad_len < 1 or pad_len > 8 or plain[-pad_len:] != bytes([pad_len]) * pad_len:
+        raise ValueError("the padding does not check out")
+    return plain[:-pad_len]

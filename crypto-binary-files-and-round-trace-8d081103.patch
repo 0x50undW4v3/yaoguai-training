@@ -1,0 +1,1290 @@
+diff --git a/platforms/crypto/public/assets/tools-ui.css b/platforms/crypto/public/assets/tools-ui.css
+index 10b893d..1579e7d 100644
+--- a/platforms/crypto/public/assets/tools-ui.css
++++ b/platforms/crypto/public/assets/tools-ui.css
+@@ -96,9 +96,16 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
+   animation:fx-in .45s var(--ease); }
+ .tool-detail[hidden]{ display:none; }
+ 
++/* ---------- the round-trace switch (DES / S-DES) ---------- */
++.tools-main .param label.param-check{ display:flex; align-items:center; gap:9px; margin:0;
++  font-size:13px; color:var(--paper-dim); cursor:pointer; }
++.tools-main .param label.param-check:hover{ color:var(--paper); }
++.tools-main .param label.param-check input[type="checkbox"]{ width:16px; height:16px; min-width:16px;
++  margin:0; padding:0; border:1px solid var(--line); background:#000; flex:none;
++  accent-color:var(--yg-red); cursor:pointer; }
++
+ /* ---------- pipeline builder ---------- */
+-.pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }
+-.pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
++.pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }.pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+ .pipe-toolbar select{ width:auto; min-width:220px; }
+ 
+ 
+diff --git a/platforms/crypto/public/assets/user-manual.md b/platforms/crypto/public/assets/user-manual.md
+index e273b8a..178c776 100644
+--- a/platforms/crypto/public/assets/user-manual.md
++++ b/platforms/crypto/public/assets/user-manual.md
+@@ -39,7 +39,8 @@ The **File Crypto** section supports full-file operations across all algorithms
+ 1. **Encryption**:
+    - Choose **File Encrypt** and select **Encryption**.
+    - Pick your algorithm: **DES**, **AES-128**, **Triple DES (3DES)**, **RC4**, **XOR**, or **Hybrid RSA+DES**.
+-   - Upload your file, supply the required key(s), and click **Encrypt & Download**. Your browser immediately downloads `<filename>.<algo>.enc`.
++   - Upload your file (any type up to 1 MB — `.txt`, `.pdf`, `.png`, `.docx`; the bytes are what get encrypted, so nothing is read as text and nothing is changed), supply the required key(s), and click **Encrypt & Download**. Your browser immediately downloads `<filename>.<algo>.enc`.
++   - **DES** and **Hybrid RSA+DES** keep the original file name inside the encrypted file, so decryption gives the file back under the name it had, byte for byte.
+    - In **Hybrid RSA+DES** mode: paste your RSA modulus `n` and exponent `e` (generated with the RSA tool). The file is downloaded as `.hybrid.enc` and the RSA-encrypted session key is displayed on screen with a one-click **Copy key** button.
+ 2. **Encoding**:
+    - Select **Encoding** to transform file bytes into text representation: **Base64** (`.b64`), **Hexadecimal** (`.hex`), **ASCII codes** (`.ascii`), or **URL encoding** (`.url`).
+@@ -53,7 +54,7 @@ The **File Crypto** section supports full-file operations across all algorithms
+    - Choose **File Decrypt** and select **Decryption**.
+    - Pick your algorithm (**DES**, **AES-128**, **3DES**, **RC4**, **XOR**, or **Hybrid RSA+DES**).
+    - Upload the encrypted file, provide the matching secret key (or for Hybrid: encrypted session key, private exponent `d`, and modulus `n`), and enter the target filename (automatically suggested).
+-   - Click **Decrypt & Download** to recover your original file.
++   - Click **Decrypt & Download** to recover your original file. A DES file gives back the name it was encrypted under, whatever the name field says. A wrong key, or a file that was cut short or damaged, comes back as a plain error ("Wrong key, or the file was damaged...") rather than as garbage bytes in a file.
+ 2. **Decoding**:
+    - Select **Decoding** to reverse **Base64**, **Hexadecimal**, **ASCII codes**, or **URL encoding** back to the original file bytes.
+    - Click **Decode & Download**.
+@@ -77,6 +78,7 @@ Under **Crack a hash**, three dedicated modes assist with CTF challenges and aud
+ - **S-DES**: simplified DES, one 8-bit block at a time with a 10-bit key. **Generate key** makes a random key (or explains the key you typed), **Encrypt** and **Decrypt** accept either a single block such as `01110010` or any text, which is processed block by block. The working (K1, K2 and every block) is printed under the form.
+ - **DES round keys**: the DES key schedule step by step: PC-1, the 28-bit halves C0 and D0, all 16 left shifts and the 16 round keys produced by PC-2.
+ - **DES**: encrypt and decrypt with one 8-byte key, and every run also prints the key schedule for the key you used: C0/D0, each round's left shift and the 16 round keys K1..K16, under the ciphertext in the output box and step by step in the panel under the form. **Output → Input** still copies only the ciphertext, so decrypting a result is one click.
++- **Round trace (DES and S-DES)**: on either tool's **Encrypt** mode, switch on **Show the intermediate rounds** and the run also prints every value inside the cipher, for the first block, in the panel under the form. S-DES shows IP, fK1 (E/P, the XOR with K1, both S-boxes, P4), the SW swap, fK2 and IP^-1, all as bit strings. DES shows IP, L0/R0 and then each of the 16 rounds: L(i-1), R(i-1), E(R), the round key K(i), E(R) XOR K, every S-box lookup with its row and column, the 32-bit S output, f(R,K) and the resulting L(i), R(i), ending on IP^-1 and the ciphertext block. The trace is off by default (16 rounds of bit strings is a lot of text), it does not change the output box, so **Output → Input** and **Download** still carry only the ciphertext, and it is the first block of a longer input that is traced — the header says "block 1 of N".
+ - **Diffie-Hellman**: **Parameters** picks a demo prime p and a generator g, **Public key** turns a private key into a public key, **Shared secret** computes the shared number from the other side's public key, and **Two-party demo** runs a whole exchange for both sides.
+ - **DSS signatures**: **Parameters** picks p, q and g, **Key pair** creates the private key x and public key y, **Sign** signs the message in the input box, and **Verify** checks a signature against y.
+ - **RSA**: a public-key demo with two input modes. **Text** reads the message's bytes as one integer, so keep the message short (this is the original behaviour). **Number** reads the input as a plain whole number m: encryption returns m^e mod n and decryption returns c^d mod n as a number, which is how the course slides teach it (n = 3127, e = 3, m = 3 -> 27, and 27^d with d = 2011 gives 3 back). Number mode rejects non-integers and an m that is not smaller than n, with a message naming the values. **Generate keys** inside the tool fills n, e and d and prints p, q, n, phi(n), e and d in the detail panel.
+diff --git a/platforms/crypto/public/js/api.js b/platforms/crypto/public/js/api.js
+index 7fd343b..1ba852a 100644
+--- a/platforms/crypto/public/js/api.js
++++ b/platforms/crypto/public/js/api.js
+@@ -227,6 +227,11 @@ const CryptoAPI = {
+     sdesKeygen: (key) => apiPost("/api/encryption/sdes/keygen", { key }),
+     sdes: (data, key) => apiPost("/api/encryption/sdes", { data, key }),
+     desKeySchedule: (key) => apiPost("/api/encryption/des/key-schedule", { key }),
++    // The round trace: the intermediate values of the first block, for the
++    // "show the intermediate rounds" switch. Kept apart from the cipher call so
++    // the output box still holds only the ciphertext.
++    desTrace: (data, key) => apiPost("/api/encryption/des/trace", { data, key }),
++    sdesTrace: (data, key) => apiPost("/api/encryption/sdes/trace", { data, key }),
+   },
+   decryption: {
+     xor:  (data, key) => apiPost("/api/decryption/xor",  { data, key }),
+diff --git a/platforms/crypto/public/js/tools.js b/platforms/crypto/public/js/tools.js
+index 1aaa313..6f49341 100644
+--- a/platforms/crypto/public/js/tools.js
++++ b/platforms/crypto/public/js/tools.js
+@@ -36,9 +36,10 @@ const TOOLS = [
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/rc4", run: (i, p) => T.encryption.rc4(i, p.key) },
+       { name: "Decrypt", endpoint: "/api/decryption/rc4", run: (i, p) => T.decryption.rc4(i.trim(), p.key) } ] },
+-  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Every run also prints the 16 round keys this key produces. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
++  { id: "des", name: "DES", desc: "56-bit block cipher. The key is padded or cut to 8 bytes. Every run also prints the 16 round keys this key produces. Switch on the round trace to see each of the 16 rounds bit by bit. Ciphertext: Base64, hex, decimal, or plain text (auto-detected).", params: [KEY],
+     modes: [
+-      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => withDesSchedule("Encrypt", p.key, () => T.encryption.des(i, p.key)) },
++      { name: "Encrypt", endpoint: "/api/encryption/des", run: (i, p) => withDesSchedule("Encrypt", p.key, () => T.encryption.des(i, p.key),
++          () => (state.showRounds && i.trim() ? T.encryption.desTrace(i, p.key) : null)) },
+       { name: "Decrypt", endpoint: "/api/decryption/des", run: (i, p) => withDesSchedule("Decrypt", p.key, () => T.decryption.des(i.trim(), p.key)) } ] },
+   { id: "des-keys", name: "DES round keys", desc: "The DES key schedule step by step: one 8-byte key, PC-1, the two 28-bit halves, all 16 left shifts and PC-2.",
+     params: [ { id: "deskey", label: "Key (8 bytes, padded or cut)", placeholder: "12345678" } ],
+@@ -54,12 +55,12 @@ const TOOLS = [
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/aes", run: (i, p) => T.encryption.aes(i, p.key) },
+       { name: "Decrypt", endpoint: "/api/decryption/aes", run: (i, p) => T.decryption.aes(i.trim(), p.key) } ] },
+-  { id: "sdes", name: "S-DES", desc: "Simplified DES: one 8-bit block, a 10-bit key and two rounds. Enter a block such as 01110010 for the textbook result, or any text to run it block by block.",
++  { id: "sdes", name: "S-DES", desc: "Simplified DES: one 8-bit block, a 10-bit key and two rounds. Enter a block such as 01110010 for the textbook result, or any text to run it block by block. Switch on the round trace to see IP, fK1, SW, fK2 and IP^-1.",
+     params: [ { id: "sdes_key", label: "10-bit key (binary, decimal or text)", placeholder: "1010000010" } ],
+     modes: [
+       { name: "Encrypt", endpoint: "/api/encryption/sdes", inputLabel: "Plaintext or one 8-bit block",
+         placeholder: "01110010, or any text such as Hello Lab",
+-        run: (i, p) => T.encryption.sdes(i, p.sdes_key).then(fmtSdesEncrypt) },
++        run: (i, p) => withSdesTrace(i, p.sdes_key) },
+       { name: "Decrypt", endpoint: "/api/decryption/sdes", inputLabel: "Ciphertext or one 8-bit block",
+         placeholder: "01110111, or Base64 / hex ciphertext",
+         run: (i, p) => T.decryption.sdes(i.trim(), p.sdes_key).then(fmtSdesDecrypt) },
+@@ -162,10 +163,10 @@ const TOOLS = [
+ 
+   { group: "File Crypto" },
+   { id: "file-encrypt", name: "File Encrypt", custom: "file-encrypt",
+-    desc: "Upload a .txt file and encrypt it. DES: download the encrypted file and remember your key. Hybrid RSA+DES: a random session key is generated, encrypted with your RSA public key, and bundled separately — you need your private key (d) to decrypt later.",
++    desc: "Upload any file — .txt, .pdf, .png, .docx, anything up to 1 MB — and encrypt it as raw bytes. DES: download the encrypted file and remember your key; the original name travels inside it, so decryption gives the file back under the same name. Hybrid RSA+DES: a random session key is generated, encrypted with your RSA public key, and bundled separately — you need your private key (d) to decrypt later.",
+     modes: [] },
+   { id: "file-decrypt", name: "File Decrypt", custom: "file-decrypt",
+-    desc: "Upload an encrypted file and recover the original. DES: provide the same key used to encrypt. Hybrid: provide the encrypted session key, your RSA private exponent d, and modulus n.",
++    desc: "Upload an encrypted file and recover the original, byte for byte and under the name it had. DES: provide the same key used to encrypt. Hybrid: provide the encrypted session key, your RSA private exponent d, and modulus n.",
+     modes: [] },
+ ];
+ 
+@@ -173,7 +174,7 @@ const $ = (id) => document.getElementById(id);
+ const els = { list: $("tools-list"), title: $("tool-title"), desc: $("tool-desc"), modes: $("mode-switch"),
+   input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn"),
+   raw: $("raw-response"), rawEndpoint: $("raw-endpoint"), rawJson: $("raw-json") };
+-const state = { tool: null, mode: 0, values: {}, rsaMode: "text", chainable: null };
++const state = { tool: null, mode: 0, values: {}, rsaMode: "text", chainable: null, showRounds: false };
+ const byId = (id) => TOOLS.find(t => t.id === id);
+ 
+ /* ---------- Download: save what the output box holds as a .txt file ---------- */
+@@ -421,7 +422,7 @@ function renderFileEncryptUI() {
+   // 3. File Input
+   const fileWrap = document.createElement("div");
+   const fileLabel = document.createElement("label");
+-  fileLabel.textContent = "Select file to process (max 1 MB)";
++  fileLabel.textContent = "Select file to process (any file type, max 1 MB)";
+   fileLabel.style.display = "block";
+   fileLabel.style.marginBottom = "6px";
+   fileLabel.style.fontSize = "12.5px";
+@@ -430,7 +431,9 @@ function renderFileEncryptUI() {
+   const fileInput = document.createElement("input");
+   fileInput.type = "file";
+   fileInput.id = "file-upload";
+-  fileInput.accept = ".txt,*/*";
++  // Any file: the bytes are what get encrypted, so a .pdf, a .png or a .docx
++  // works exactly like a .txt.
++  fileInput.accept = "*/*";
+ 
+   const fileInfo = document.createElement("div");
+   fileInfo.style.fontSize = "13px";
+@@ -1163,6 +1166,31 @@ function rsaModeRow(){
+   return wrap;
+ }
+ 
++/* ---------- the round trace switch ---------- */
++/* DES and S-DES can print every intermediate value of their first block. It is
++   off by default: sixteen rounds of bit strings is a lot of text, and most runs
++   only want the ciphertext. The switch is a setting, so Clear leaves it alone. */
++function roundTraceRow(){
++  const wrap = document.createElement("div");
++  wrap.className = "param param-full";
++  const lab = document.createElement("label");
++  lab.className = "param-check";
++  lab.htmlFor = "round-trace";
++  const box = document.createElement("input");
++  box.type = "checkbox";
++  box.id = "round-trace";
++  box.checked = !!state.showRounds;
++  box.addEventListener("change", () => {
++    state.showRounds = box.checked;
++    setMsg(box.checked ? "The intermediate rounds will be printed under the form." : "", box.checked ? "ok" : "");
++  });
++  const text = document.createElement("span");
++  text.textContent = "Show the intermediate rounds (every step of the first block, bit by bit)";
++  lab.append(box, text);
++  wrap.appendChild(lab);
++  return wrap;
++}
++
+ function renderParams(){
+   const defs = currentParams();
+   els.params.innerHTML = "";
+@@ -1230,6 +1258,10 @@ function renderParams(){
+     });
+     row.append(bits, b); els.params.appendChild(row);
+   }
++  // DES and S-DES only: the round trace switch belongs to their Encrypt mode.
++  const mode = state.tool.modes && state.tool.modes[state.mode];
++  if ((state.tool.id === "des" || state.tool.id === "sdes") && mode && mode.name === "Encrypt")
++    els.params.appendChild(roundTraceRow());
+ }
+ 
+ function renderModes(){
+@@ -1359,6 +1391,9 @@ function showDetail(text){
+   if (!box) return;
+   box.textContent = text || "";
+   box.hidden = !text;
++  // New working starts at its first line: a long trace is read from the top, and
++  // the panel would otherwise keep the scroll position of the run before it.
++  box.scrollTop = 0;
+ }
+ 
+ /* ---------- S-DES ---------- */
+@@ -1423,19 +1458,98 @@ function fmtDesSchedule(r){
+    printed by the same formatter, so the two tools can never disagree. The
+    key-schedule call runs first, which leaves the DES response as the raw
+    response block under the output. */
+-async function withDesSchedule(label, key, runCipher){
++async function withDesSchedule(label, key, runCipher, runTrace){
++  // The trace, when it is switched on, is fetched before the cipher runs so the
++  // cipher's own response is the one left in the raw-response block.
++  const trace = runTrace ? await runTrace() : null;
+   const schedule = await T.encryption.desKeySchedule(key);
+   const result = await runCipher();
+   const fmt = fmtDesSchedule(schedule);
++  // The trace goes first when it is on: it is what the switch asked for, and it
++  // is read from the top, before the key schedule it belongs to.
++  const rows = trace ? [fmtDesTrace(trace), "", `DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail]
++                     : [`DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail];
+   return {
+     output: `${result}\n\n${fmt.output}`,
+-    detail: [`DES ${label.toLowerCase()}: the 16 round keys below are the ones this run used.`, "", fmt.detail].join("\n"),
++    detail: rows.join("\n"),
+     // Only the ciphertext/plaintext is chainable: "Output -> Input" must not
+     // paste the round keys into the input box.
+     chain: result,
+   };
+ }
+ 
++/* ---------- the round trace: every intermediate value of the first block ---------- */
++function fmtDesTrace(t){
++  const blockHex = t.block_bytes.map(b => b.toString(16).padStart(2, "0")).join(" ");
++  const rows = [
++    `round trace - block ${t.block_index} of ${t.block_count} (bytes ${blockHex})`,
++    "Each line is a bit string: 32 bits for a half, 48 for the expanded half, 4 per S-box.",
++    "",
++    `IP(block)  ${t.ip}`,
++    `L0         ${t.l0}`,
++    `R0         ${t.r0}`,
++  ];
++  t.rounds.forEach(r => {
++    rows.push("");
++    rows.push(`round ${String(r.round).padStart(2)}   K${r.round} = ${r.key}`);
++    rows.push(`  L(${r.round - 1})      ${r.l_before}`);
++    rows.push(`  R(${r.round - 1})      ${r.r_before}`);
++    rows.push(`  E(R)       ${r.expanded}`);
++    rows.push(`  E(R) ^ K   ${r.xored}`);
++    // Four S-box lookups a line, so each box's bits stay readable.
++    const boxes = r.sboxes.map(s => `S${s.box} ${s.output} (row ${s.row}, col ${s.column})`);
++    rows.push(`  S-boxes    ${boxes.slice(0, 4).join("  ")}`);
++    rows.push(`             ${boxes.slice(4).join("  ")}`);
++    rows.push(`  S output   ${r.substituted}`);
++    rows.push(`  f(R, K)    ${r.f}`);
++    rows.push(`  L(${r.round})      ${r.l_after}`);
++    rows.push(`  R(${r.round})      ${r.r_after}`);
++  });
++  rows.push("");
++  rows.push(`R16 L16    ${t.preoutput}   (the halves swap one last time)`);
++  rows.push(`IP^-1      ${t.cipher}   = ciphertext block ${t.block_index}`);
++  return rows.join("\n");
++}
++
++/* ---------- S-DES: IP, fK1, SW, fK2, IP^-1 ---------- */
++async function withSdesTrace(input, key){
++  const trace = (state.showRounds && input.trim()) ? await T.encryption.sdesTrace(input, key) : null;
++  const result = await T.encryption.sdes(input, key);
++  const fmt = fmtSdesEncrypt(result);
++  const rows = [fmt.detail];
++  if (trace) rows.push("", fmtSdesTrace(trace));
++  return { output: fmt.output, detail: rows.join("\n") };
++}
++
++function fmtSdesTrace(t){
++  const boxLine = (f) => f.sboxes.map(s => `S${s.box} ${s.output} (row ${s.row}, col ${s.column})`).join("  ");
++  const stage = (title, round, index) => [
++    "",
++    `${title}  (K${index} = ${round.key})`,
++    `  R          ${round.r_before}`,
++    `  E/P(R)     ${round.f.expanded}`,
++    `  E/P ^ K    ${round.f.xored}`,
++    `  S-boxes    ${boxLine(round.f)}  ->  ${round.f.substituted}`,
++    `  P4         ${round.f.f}`,
++    `  L ^ f      ${round.l_before} ^ ${round.f.f} = ${round.l_after}`,
++    `  result     L ${round.l_after}   R ${round.r_after}`,
++  ];
++  const rows = [
++    `round trace - block ${t.block_index} of ${t.block_count} (the first 8 bits)`,
++    `key: ${t.key}   K1: ${t.k1}   K2: ${t.k2}`,
++    "",
++    `plaintext  ${t.plain}`,
++    `IP         ${t.ip}   ->  L0 ${t.l0}   R0 ${t.r0}`,
++  ];
++  rows.push(...stage("fK1", t.round1, 1));
++  rows.push("", `SW         ${t.sw.input}  ->  left ${t.sw.left}   right ${t.sw.right}   (the two halves swap)`);
++  rows.push(...stage("fK2", t.round2, 2));
++  rows.push("",
++    `preoutput  L ${t.preoutput.slice(0, 4)}   R ${t.preoutput.slice(4)}`,
++    `IP^-1      ${t.cipher}   = ciphertext block ${t.block_index}`);
++  return rows.join("\n");
++}
++
+ /* ---------- Diffie-Hellman ---------- */
+ function fmtDhParameters(r){
+   return { output: `p = ${r.p}\ng = ${r.g}`,
+diff --git a/platforms/crypto/scripts/README.md b/platforms/crypto/scripts/README.md
+index 52b6cde..413895c 100644
+--- a/platforms/crypto/scripts/README.md
++++ b/platforms/crypto/scripts/README.md
+@@ -157,6 +157,8 @@ internally to the bytes each algorithm needs.
+ | POST | `/api/encryption/aes` | `{"data": "hi", "key": "0123456789abcdef"}` |
+ | POST | `/api/decryption/aes` | `{"data": "<base64>", "key": "0123456789abcdef"}` |
+ | POST | `/api/encryption/des/key-schedule` | `{"key": "12345678"}` -> PC-1, C0/D0, the 16 shifts and the 16 round keys |
++| POST | `/api/encryption/des/trace` | `{"data": "Hello Lab", "key": "12345678"}` -> every intermediate value of the first DES block: IP, L0/R0, and for each of the 16 rounds L(i-1), R(i-1), E(R), the round key, E(R) XOR K, the 8 S-box lookups (input, row, column, value) and L(i), R(i), then the preoutput and the ciphertext block |
++| POST | `/api/encryption/sdes/trace` | `{"data": "01110010", "key": "1010000010"}` -> IP, fK1, SW, fK2 and IP^-1 for the first S-DES block, every value a bit string |
+ | POST | `/api/encryption/sdes` | `{"data": "01110010", "key": "1010000010"}` -> 8-bit block; text input is encrypted block by block |
+ | POST | `/api/decryption/sdes` | `{"data": "01110111", "key": "1010000010"}` |
+ | POST | `/api/encryption/sdes/keygen` | `{}` (random key) or `{"key": "1010000010"}` -> key, P10, C0/D0, K1, K2 |
+@@ -237,6 +239,38 @@ whitespace-only `text` is refused with `400` and a readable error rather than
+ saved as an empty file. This is what the **Download** button beside every
+ tool's **Copy** button calls.
+ 
++### Encrypted files (File Crypto)
++
++| Method | Endpoint | Body |
++|---|---|---|
++| POST | `/api/file/transform` | multipart: `file`, `action` (`encrypt`/`decrypt`/`encode`/`decode`/`hash`/`verify`), `algo`, the key fields, `original_filename` |
++| POST | `/api/file/encrypt/des` | multipart: `file`, `key` -> `<name>.des.enc` |
++| POST | `/api/file/decrypt/des` | multipart: `file`, `key` -> the original file |
++| POST | `/api/file/encrypt/hybrid` | multipart: `file`, `e`, `n` -> `{"encrypted_file_b64": ..., "encrypted_key": ..., "original_filename": ...}` |
++| POST | `/api/file/decrypt/hybrid` | JSON: `{"encrypted_file_b64": ..., "encrypted_key": ..., "d": ..., "n": ...}` -> the original file |
++
++Any file type is accepted (the 1 MB file limit is unchanged): the bytes are
++encrypted as they are, so a `.pdf`, a `.png` or a `.docx` works exactly like a
++`.txt` and the round trip is byte-identical.
++
++**The DES file container.** A DES-encrypted file is no longer bare ciphertext:
++
++```text
++YGDES1\n | DES( YGDESF1 | name length (1 byte) | original name (UTF-8) | the file's bytes )
++```
++
++The original name travels inside the encryption, not in front of it, so it does
++not leak to whoever holds the encrypted file, and decryption puts the file back
++under the name it had. The leading `YGDES1` marker identifies the new shape; a
++file without it is the plain ciphertext this API wrote before, and it still
++decrypts (under the name in the request, since it never stored one).
++
++Because the payload is padded by `_pad()`, decryption can check the padding and
++the container marker: a wrong key, a file cut short, or a damaged block is a
++`400` with a sentence a person can act on ("Wrong key, or the file was
++damaged: ...") instead of a file full of garbage bytes. The hybrid route wraps
++the same container in its RSA-wrapped session key, unchanged.
++
+ ## F. curl examples
+ 
+ ```bash
+diff --git a/platforms/crypto/scripts/app.py b/platforms/crypto/scripts/app.py
+index 288fd53..28c0517 100644
+--- a/platforms/crypto/scripts/app.py
++++ b/platforms/crypto/scripts/app.py
+@@ -359,6 +359,23 @@ def des_key_schedule_route():
+     })
+ 
+ 
++@app.route("/api/encryption/des/trace", methods=["POST"])
++def des_trace_route():
++    """Every intermediate value of the first DES block of this input.
++
++    The page asks for this when the round trace is switched on: the ciphertext
++    still comes from /api/encryption/des, so the output box and the Download
++    button are unchanged, and this only supplies the working to show under the
++    form.
++    """
++    data = get_json()
++    try:
++        require(data, "data", "key")
++        return ok(encryption.des_encrypt_trace(data["data"], data["key"]))
++    except ValueError as e:
++        return err(str(e))
++
++
+ @app.route("/api/encryption/3des", methods=["POST"])
+ def triple_des_encrypt_route():
+     data = get_json()
+@@ -400,6 +417,17 @@ def sdes_encrypt_route():
+         return err(str(e))
+ 
+ 
++@app.route("/api/encryption/sdes/trace", methods=["POST"])
++def sdes_trace_route():
++    """IP, fK1, SW, fK2 and IP^-1 for the first S-DES block of this input."""
++    data = get_json()
++    try:
++        require(data, "data", "key")
++        return ok(encryption.sdes_encrypt_trace(data["data"], data["key"]))
++    except ValueError as e:
++        return err(str(e))
++
++
+ @app.route("/api/encryption/aes", methods=["POST"])
+ def aes_encrypt_route():
+     data = get_json()
+@@ -822,6 +850,28 @@ def pipeline_step_route():
+ 
+ 
+ # ---------------------------------------------------- FILE ENCRYPT / DECRYPT
++def restore_file_name(stored, typed, uploaded, fallback="decrypted.bin"):
++    """The name to save a decrypted file under.
++
++    The name kept inside an encrypted file wins: it is the name the file had
++    before it was encrypted, so encrypting and decrypting a file gives it back
++    under the same name, whatever the page's field says. Next comes the name
++    typed in the page, then the uploaded name with its encryption suffix taken
++    off, and finally a plain default.
++    """
++    if stored:
++        return os.path.basename(str(stored).replace("\\", "/")).strip() or fallback
++    typed = str(typed or "").strip()
++    if typed:
++        return secure_filename(typed) or fallback
++    upload = secure_filename(uploaded or "")
++    for suffix in (".des.enc", ".aes.enc", ".3des.enc", ".rc4.enc", ".xor.enc",
++                   ".hybrid.enc", ".enc"):
++        if upload.endswith(suffix):
++            return upload[:-len(suffix)] or fallback
++    return upload or fallback
++
++
+ @app.route("/api/file/transform", methods=["POST"])
+ def file_transform_route():
+     action = request.form.get("action", "encrypt").lower().strip()
+@@ -842,8 +892,8 @@ def file_transform_route():
+             session_key_int = rsa_decrypt_int(enc_key_int, d_int, n_int)
+             session_key_bytes = session_key_int.to_bytes(8, "big")
+             encrypted_file = base64.b64decode(data["encrypted_file_b64"])
+-            plain = encryption.des_decrypt_file_bytes(encrypted_file, session_key_bytes.hex())
+-            orig_name = secure_filename(str(data.get("original_filename") or "decrypted.txt").strip()) or "decrypted.txt"
++            plain, stored_name = encryption.des_decrypt_file(encrypted_file, session_key_bytes.hex())
++            orig_name = restore_file_name(stored_name, data.get("original_filename"), "")
+             return send_file(io.BytesIO(plain), as_attachment=True, download_name=orig_name, mimetype="application/octet-stream")
+         except Exception as e:
+             return err(f"Hybrid decryption failed: {e}")
+@@ -855,7 +905,7 @@ def file_transform_route():
+     raw_bytes = file.read()
+     if not raw_bytes:
+         return err("Uploaded file is empty.")
+-    orig_name = secure_filename(file.filename) or "file.txt"
++    orig_name = secure_filename(file.filename) or "file.bin"
+ 
+     # 1. Hashing
+     if action == "hash":
+@@ -905,7 +955,7 @@ def file_transform_route():
+                 key = request.form.get("key", "").strip()
+                 if not key:
+                     return err("Key is required.")
+-                out = encryption.des_encrypt_file_bytes(raw_bytes, key)
++                out = encryption.des_encrypt_file_bytes(raw_bytes, key, original_name=orig_name)
+                 ext = ".des.enc"
+             elif algo == "aes":
+                 key = request.form.get("key", "").strip()
+@@ -942,7 +992,8 @@ def file_transform_route():
+                 if n <= 2**64:
+                     return err("RSA key too small to wrap an 8-byte session key. Generate at least a 128-bit key pair.")
+                 session_key_bytes = os.urandom(8)
+-                encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex())
++                encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex(),
++                                                                   original_name=orig_name)
+                 session_key_int = int.from_bytes(session_key_bytes, "big")
+                 encrypted_key = rsa_encrypt_int(session_key_int, e, n)
+                 return ok({
+@@ -983,13 +1034,13 @@ def file_transform_route():
+ 
+     # 5. Decryption
+     if action == "decrypt":
+-        restore_name = secure_filename(str(request.form.get("original_filename", "")).strip()) or "decrypted.txt"
++        stored_name = None
+         try:
+             if algo == "des":
+                 key = request.form.get("key", "").strip()
+                 if not key:
+                     return err("Key is required.")
+-                out = encryption.des_decrypt_file_bytes(raw_bytes, key)
++                out, stored_name = encryption.des_decrypt_file(raw_bytes, key)
+             elif algo == "aes":
+                 key = request.form.get("key", "").strip()
+                 if not key:
+@@ -1027,10 +1078,11 @@ def file_transform_route():
+                     encrypted_file = raw_bytes
+                 session_key_int = rsa_decrypt_int(enc_key_int, d_int, n_int)
+                 session_key_bytes = session_key_int.to_bytes(8, "big")
+-                out = encryption.des_decrypt_file_bytes(encrypted_file, session_key_bytes.hex())
++                out, stored_name = encryption.des_decrypt_file(encrypted_file, session_key_bytes.hex())
+             else:
+                 return err(f"Unsupported decrypt algorithm: {algo}")
+ 
++            restore_name = restore_file_name(stored_name, request.form.get("original_filename", ""), file.filename)
+             return send_file(io.BytesIO(out), as_attachment=True, download_name=restore_name, mimetype="application/octet-stream")
+         except Exception as e:
+             return err(f"Decryption failed: {e}")
+@@ -1065,9 +1117,10 @@ def file_encrypt_des_route():
+     if not file or not file.filename:
+         return err("No file selected.")
+ 
+-    orig_name = secure_filename(file.filename)
+-    if not orig_name.lower().endswith(".txt"):
+-        return err("Only .txt files are supported.")
++    # Any file type: DES takes the bytes as they are, so a .pdf, a .png or a
++    # .docx works exactly like a .txt. The name is kept inside the encrypted
++    # file, so decryption can hand the file back under the name it had.
++    orig_name = secure_filename(file.filename) or "file.bin"
+ 
+     key = request.form.get("key", "").strip()
+     if not key:
+@@ -1078,7 +1131,7 @@ def file_encrypt_des_route():
+         return err("Uploaded file is empty.")
+ 
+     try:
+-        encrypted = encryption.des_encrypt_file_bytes(raw_bytes, key)
++        encrypted = encryption.des_encrypt_file_bytes(raw_bytes, key, original_name=orig_name)
+     except Exception as e:
+         return err(f"Encryption failed: {e}")
+ 
+@@ -1103,31 +1156,21 @@ def file_decrypt_des_route():
+     if not key:
+         return err("Key is required.")
+ 
+-    orig_name = request.form.get("original_filename", "").strip()
+-    if not orig_name:
+-        upl_name = secure_filename(file.filename)
+-        if upl_name.endswith(".des.enc"):
+-            orig_name = upl_name[:-8]
+-        elif upl_name.endswith(".enc"):
+-            orig_name = upl_name[:-4]
+-        else:
+-            orig_name = "decrypted.txt"
+-    else:
+-        orig_name = secure_filename(orig_name)
+-
+     raw_bytes = file.read()
+     if not raw_bytes:
+         return err("Uploaded file is empty.")
+ 
+     try:
+-        plain = encryption.des_decrypt_file_bytes(raw_bytes, key)
++        plain, stored_name = encryption.des_decrypt_file(raw_bytes, key)
+     except Exception as e:
+         return err(f"Decryption failed: {e}")
+ 
++    restore_name = restore_file_name(stored_name, request.form.get("original_filename", ""), file.filename)
++
+     return send_file(
+         io.BytesIO(plain),
+         as_attachment=True,
+-        download_name=orig_name,
++        download_name=restore_name,
+         mimetype="application/octet-stream"
+     )
+ 
+@@ -1140,9 +1183,9 @@ def file_encrypt_hybrid_route():
+     if not file or not file.filename:
+         return err("No file selected.")
+ 
+-    orig_name = secure_filename(file.filename)
+-    if not orig_name.lower().endswith(".txt"):
+-        return err("Only .txt files are supported.")
++    # Any file type, the same as the plain DES route: the hybrid scheme wraps
++    # the DES key, and DES itself does not care what the bytes mean.
++    orig_name = secure_filename(file.filename) or "file.bin"
+ 
+     raw_bytes = file.read()
+     if not raw_bytes:
+@@ -1159,7 +1202,8 @@ def file_encrypt_hybrid_route():
+ 
+     try:
+         session_key_bytes = os.urandom(8)
+-        encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex())
++        encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex(),
++                                                           original_name=orig_name)
+         session_key_int = int.from_bytes(session_key_bytes, "big")
+         encrypted_key = rsa_encrypt_int(session_key_int, e, n)
+     except Exception as exc:
+@@ -1200,13 +1244,11 @@ def file_decrypt_hybrid_route():
+         session_key_int = rsa_decrypt_int(enc_key_int, d_int, n_int)
+         session_key_bytes = session_key_int.to_bytes(8, "big")
+         encrypted_file = base64.b64decode(data["encrypted_file_b64"])
+-        plain = encryption.des_decrypt_file_bytes(encrypted_file, session_key_bytes.hex())
++        plain, stored_name = encryption.des_decrypt_file(encrypted_file, session_key_bytes.hex())
+     except Exception as e:
+         return err(f"Hybrid decryption failed: {e}")
+ 
+-    orig_name = secure_filename(str(data.get("original_filename") or "decrypted.txt").strip())
+-    if not orig_name:
+-        orig_name = "decrypted.txt"
++    orig_name = restore_file_name(stored_name, data.get("original_filename"), "")
+     return send_file(
+         io.BytesIO(plain),
+         as_attachment=True,
+diff --git a/platforms/crypto/scripts/des_core.py b/platforms/crypto/scripts/des_core.py
+index b46bec1..6a6bb96 100644
+--- a/platforms/crypto/scripts/des_core.py
++++ b/platforms/crypto/scripts/des_core.py
+@@ -180,6 +180,25 @@ def _feistel(right32: str, subkey48: str) -> str:
+     return _permute(substituted, P)          # 32 bits
+ 
+ 
++def _feistel_trace(right32: str, subkey48: str) -> dict:
++    """The feistel function again, but keeping every intermediate value so a
++    learner can follow one round: E(R), E(R) XOR K, each S-box lookup and the
++    P permutation."""
++    expanded = _permute(right32, E)
++    xored = _xor(expanded, subkey48)
++    boxes = []
++    for index in range(8):
++        block = xored[index * 6:(index + 1) * 6]
++        row = int(block[0] + block[5], 2)
++        column = int(block[1:5], 2)
++        value = S_BOXES[index][row][column]
++        boxes.append({"box": index + 1, "input": block, "row": row,
++                      "column": column, "value": value, "output": f"{value:04b}"})
++    substituted = "".join(box["output"] for box in boxes)
++    return {"expanded": expanded, "xored": xored, "sboxes": boxes,
++            "substituted": substituted, "f": _permute(substituted, P)}
++
++
+ def _des_block(block_bits64: str, subkeys, decrypt: bool) -> str:
+     bits = _permute(block_bits64, IP)
+     left, right = bits[:32], bits[32:]
+@@ -192,6 +211,49 @@ def _des_block(block_bits64: str, subkeys, decrypt: bool) -> str:
+     return _permute(combined, IP_INV)
+ 
+ 
++def encrypt_block_trace(block_bits64: str, subkeys) -> dict:
++    """One DES block, reported round by round.
++
++    Returns the initial permutation, L0/R0, and for each of the 16 rounds the
++    values either side of it (L(i-1), R(i-1)), the expanded E(R), the round key,
++    the XOR, every S-box lookup, the P permutation, f(R, K) and the resulting
++    L(i), R(i). The final value is the ciphertext block, so the trace can be
++    checked against the output box.
++    """
++    if len(block_bits64) != 64 or any(ch not in "01" for ch in block_bits64):
++        raise ValueError("DES block must be 64 bits")
++    bits = _permute(block_bits64, IP)
++    left, right = bits[:32], bits[32:]
++    rounds = []
++    for index, subkey in enumerate(subkeys):
++        work = _feistel_trace(right, subkey)
++        new_right = _xor(left, work["f"])
++        rounds.append({
++            "round": index + 1,
++            "key": subkey,
++            "l_before": left,
++            "r_before": right,
++            "expanded": work["expanded"],
++            "xored": work["xored"],
++            "sboxes": work["sboxes"],
++            "substituted": work["substituted"],
++            "f": work["f"],
++            "l_after": right,
++            "r_after": new_right,
++        })
++        left, right = right, new_right
++    combined = right + left  # the final swap
++    return {
++        "plain": block_bits64,
++        "ip": bits,
++        "l0": bits[:32],
++        "r0": bits[32:],
++        "rounds": rounds,
++        "preoutput": combined,
++        "cipher": _permute(combined, IP_INV),
++    }
++
++
+ def _pad(data: bytes) -> bytes:
+     pad_len = 8 - (len(data) % 8)
+     return data + bytes([pad_len] * pad_len)
+@@ -215,11 +277,33 @@ def des_encrypt_bytes(data: bytes, key8: bytes) -> bytes:
+     return bytes(out)
+ 
+ 
+-def des_decrypt_bytes(data: bytes, key8: bytes) -> bytes:
++def _decrypt_blocks(data: bytes, key8: bytes) -> bytes:
++    """Decrypt whole blocks and leave the padding on, so a caller can check it."""
+     key_bits = _bytes_to_bits(key8)
+     subkeys = generate_subkeys(key_bits)
+     out = bytearray()
+     for i in range(0, len(data), 8):
+         block = _bytes_to_bits(data[i:i + 8])
+         out += _bits_to_bytes(_des_block(block, subkeys, decrypt=True))
+-    return _unpad(bytes(out))
++    return bytes(out)
++
++
++def des_decrypt_bytes(data: bytes, key8: bytes) -> bytes:
++    return _unpad(_decrypt_blocks(data, key8))
++
++
++def des_decrypt_bytes_strict(data: bytes, key8: bytes) -> bytes:
++    """Decrypt and check the PKCS#7 padding instead of trusting it.
++
++    des_decrypt_bytes() keeps a pad byte that looks wrong, which is right for a
++    text tool (the plaintext may not have been padded by us). A file, though, was
++    always padded by _pad(), so a pad that does not check out means the key is
++    wrong or the file was damaged, and the caller gets told so.
++    """
++    if not data or len(data) % 8:
++        raise ValueError("the ciphertext is not a whole number of 8-byte blocks")
++    plain = _decrypt_blocks(data, key8)
++    pad_len = plain[-1]
++    if pad_len < 1 or pad_len > 8 or plain[-pad_len:] != bytes([pad_len]) * pad_len:
++        raise ValueError("the padding does not check out")
++    return plain[:-pad_len]
+diff --git a/platforms/crypto/scripts/encryption.py b/platforms/crypto/scripts/encryption.py
+index cf6e56d..74f741c 100644
+--- a/platforms/crypto/scripts/encryption.py
++++ b/platforms/crypto/scripts/encryption.py
+@@ -7,9 +7,10 @@ import base64
+ import os
+ 
+ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
+-from des_core import des_encrypt_bytes
++from des_core import des_encrypt_bytes, des_decrypt_bytes, des_decrypt_bytes_strict
+ from aes_core import aes_encrypt_bytes
+ from rsa_core import rsa_encrypt_int, text_to_int, generate_keypair
++import des_core
+ import rsa_core
+ import sdes_core
+ 
+@@ -40,19 +41,107 @@ def des_encrypt(data: str, key: str) -> str:
+     return _b64(des_encrypt_bytes(data.encode("utf-8"), key8))
+ 
+ 
+-def des_encrypt_file_bytes(data: bytes, key: str) -> bytes:
+-    """Encrypt raw bytes with DES; return raw encrypted bytes. Used by file routes."""
++# ---------------------------------------------------------------- DES FILES
++# A DES-encrypted file is not just raw ciphertext any more: it carries the
++# original file name, so the round trip can put the name back on the file it
++# restores, and a wrong key can be reported instead of quietly handing back
++# garbage.
++#
++#   YGDES1\n | DES(payload)          the whole file
++#   payload = YGDESF1 | name_len (1 byte) | name (utf-8) | the file's bytes
++#
++# The name travels inside the encryption, not in front of it, so it does not
++# leak to anyone holding the encrypted file. The leading magic marks the new
++# shape; a file with no magic is the plain ciphertext this app wrote before and
++# still decrypts, so nothing already downloaded stops working.
++FILE_MAGIC = b"YGDES1\n"
++PAYLOAD_MAGIC = b"YGDESF1"
++MAX_STORED_NAME = 200
++
++
++def _pack_file(payload: bytes, key8: bytes) -> bytes:
++    return FILE_MAGIC + des_encrypt_bytes(payload, key8)
++
++
++def des_encrypt_file_bytes(data: bytes, key: str, original_name: str = None) -> bytes:
++    """Encrypt raw bytes with DES; return the file bytes to save.
++
++    With `original_name`, the result is a container that remembers the name so
++    decryption can restore it. Without it, plain ciphertext, which is what the
++    callers that only need the ciphertext (the hybrid route's own tests, older
++    code) expect.
++    """
+     key8 = _normalize_key(key, 8)
+-    return des_encrypt_bytes(data, key8)
++    if original_name is None:
++        return des_encrypt_bytes(data, key8)
++    name = (original_name or "").encode("utf-8")[:MAX_STORED_NAME]
++    payload = PAYLOAD_MAGIC + bytes([len(name)]) + name + data
++    return _pack_file(payload, key8)
++
++
++def des_decrypt_file(data: bytes, key: str):
++    """Decrypt a DES file. Returns (plaintext bytes, original name or None).
++
++    Raises ValueError with a sentence a person can act on when the key is wrong
++    or the file was damaged; the route turns that into the error the page shows.
++    """
++    key8 = _normalize_key(key, 8)
++    if data[:len(FILE_MAGIC)] == FILE_MAGIC:
++        ciphertext = data[len(FILE_MAGIC):]
++        if not ciphertext:
++            raise ValueError("This file holds no encrypted data: it is empty or was cut short.")
++        if len(ciphertext) % 8:
++            raise ValueError("Wrong key or damaged file: the encrypted data is not a whole "
++                             "number of 8-byte DES blocks.")
++        try:
++            payload = des_decrypt_bytes_strict(ciphertext, key8)
++        except ValueError:
++            raise ValueError("Wrong key, or the file was damaged: the decrypted padding "
++                             "does not check out. DES has no way to tell the two apart.")
++        if payload[:len(PAYLOAD_MAGIC)] != PAYLOAD_MAGIC or len(payload) <= len(PAYLOAD_MAGIC):
++            raise ValueError("Wrong key, or the file was damaged: the decrypted data does "
++                             "not check out. DES has no way to tell the two apart.")
++        rest = payload[len(PAYLOAD_MAGIC):]
++        name_len = rest[0]
++        if len(rest) < 1 + name_len:
++            raise ValueError("Wrong key, or the file was damaged: the stored file name does "
++                             "not check out.")
++        stored = rest[1:1 + name_len].decode("utf-8", "replace")
++        return rest[1 + name_len:], (stored or None)
++
++    # A file from before the container existed: raw DES blocks, no name.
++    if not data or len(data) % 8:
++        raise ValueError("Wrong key or damaged file: this is not a DES-encrypted file, or "
++                         "its length is not a whole number of 8-byte blocks.")
++    return des_decrypt_bytes(data, key8), None
+ 
+ 
+ def des_decrypt_file_bytes(data: bytes, key: str) -> bytes:
+-    """Decrypt raw DES-encrypted bytes; return raw plaintext bytes. Used by file routes."""
+-    if not data or len(data) % 8 != 0:
+-        raise ValueError("Malformed ciphertext: file length must be a non-zero multiple of 8 bytes.")
+-    from des_core import des_decrypt_bytes as _dec
++    """Decrypt a DES file and return only the plaintext bytes."""
++    return des_decrypt_file(data, key)[0]
++
++
++def des_encrypt_trace(data: str, key: str) -> dict:
++    """The intermediate rounds of the first DES block of this input.
++
++    DES runs block by block; printing all 16 rounds for every block of a long
++    text would bury the page, so the first block is traced and the answer says
++    how many blocks the input has.
++    """
+     key8 = _normalize_key(key, 8)
+-    return _dec(data, key8)
++    subkeys = des_core.generate_subkeys(des_core._bytes_to_bits(key8))
++    padded = des_core._pad((data or "").encode("utf-8"))
++    first = padded[:8]
++    trace = des_core.encrypt_block_trace(des_core._bytes_to_bits(first), subkeys)
++    return {
++        "key_hex": key8.hex(),
++        "key_bytes": list(key8),
++        "subkeys": subkeys,
++        "block_count": len(padded) // 8,
++        "block_index": 1,
++        "block_bytes": list(first),
++        **trace,
++    }
+ 
+ 
+ def aes_encrypt_file_bytes(data: bytes, key: str) -> bytes:
+@@ -206,6 +295,29 @@ def sdes_encrypt(data: str, key: str) -> str:
+     return sdes_encrypt_detailed(data, key)["ciphertext"]
+ 
+ 
++def sdes_encrypt_trace(data: str, key: str) -> dict:
++    """The intermediate stages of the first S-DES block of this input.
++
++    One 8-bit block is IP, fK1, SW, fK2 and IP^-1; text is encrypted byte by
++    byte, so the first byte is traced and the answer says how many there are.
++    """
++    key_bits = sdes_core.normalize_key_bits(key)
++    text = (data or "").strip()
++    if sdes_core.is_block_bits(text):
++        blocks = [text]
++        mode = "binary"
++    else:
++        if len(data or "") > SDES_MAX_CHARS:
++            raise ValueError(f"S-DES is a teaching cipher: keep the text under {SDES_MAX_CHARS} characters.")
++        blocks = [f"{byte:08b}" for byte in (data or "").encode("utf-8")]
++        mode = "text"
++    if not blocks:
++        raise ValueError("Enter a block or some text to trace.")
++    trace = sdes_core.encrypt_block_trace(blocks[0], key_bits)
++    return {"mode": mode, "key": key_bits, "block_count": len(blocks),
++            "block_index": 1, **trace}
++
++
+ def aes_encrypt(data: str, key: str) -> str:
+     key16 = _normalize_key(key, 16)
+     return _b64(aes_encrypt_bytes(data.encode("utf-8"), key16))
+diff --git a/platforms/crypto/scripts/sdes_core.py b/platforms/crypto/scripts/sdes_core.py
+index 1246558..570ff12 100644
+--- a/platforms/crypto/scripts/sdes_core.py
++++ b/platforms/crypto/scripts/sdes_core.py
+@@ -146,6 +146,66 @@ def _run_rounds(block_bits: str, round_keys) -> str:
+     return _permute(right + left, IP_INV)  # note the final swap
+ 
+ 
++def _round_function_trace(right4: str, round_key8: str) -> dict:
++    """fK's inner steps, kept instead of thrown away: E/P, the XOR with the round
++    key, both S-box lookups and P4."""
++    expanded = _permute(right4, EP)
++    xored = _xor(expanded, round_key8)
++    boxes = []
++    for index, box in enumerate((S0, S1)):
++        block = xored[index * 4:(index + 1) * 4]
++        row = int(block[0] + block[3], 2)
++        column = int(block[1:3], 2)
++        value = box[row][column]
++        boxes.append({"box": index, "input": block, "row": row,
++                      "column": column, "value": value, "output": f"{value:02b}"})
++    substituted = "".join(box["output"] for box in boxes)
++    return {"expanded": expanded, "xored": xored, "sboxes": boxes,
++            "substituted": substituted, "f": _permute(substituted, P4)}
++
++
++def encrypt_block_trace(block_bits: str, key_bits: str) -> dict:
++    """One S-DES block, stage by stage: IP, fK1, SW, fK2 and IP^-1.
++
++    Every value is a bit string, so the trace can be followed with the course
++    slides and checked against encrypt_block()'s answer.
++    """
++    if not is_block_bits(block_bits):
++        raise ValueError("S-DES block must be 8 bits, for example 01110010")
++    schedule = key_schedule(key_bits)
++    ip = _permute(block_bits, IP)
++    l0, r0 = ip[:4], ip[4:]
++
++    # fK1 works on (L0, R0): L1 = L0 XOR F(R0, K1), R1 = R0.
++    first = _round_function_trace(r0, schedule["k1"])
++    l1 = _xor(l0, first["f"])
++    r1 = r0
++
++    # SW exchanges the two halves, so fK2 works on R1 and L1.
++    swapped_l, swapped_r = r1, l1
++    second = _round_function_trace(swapped_r, schedule["k2"])
++    l3 = _xor(swapped_l, second["f"])
++    r3 = swapped_r
++
++    preoutput = l3 + r3
++    return {
++        "plain": block_bits,
++        "k1": schedule["k1"],
++        "k2": schedule["k2"],
++        "ip": ip,
++        "l0": l0,
++        "r0": r0,
++        "round1": {"key": schedule["k1"], "f": first, "l_before": l0, "r_before": r0,
++                   "l_after": l1, "r_after": r1},
++        "sw": {"input": l1 + r1, "output": swapped_l + swapped_r,
++               "left": swapped_l, "right": swapped_r},
++        "round2": {"key": schedule["k2"], "f": second, "l_before": swapped_l, "r_before": swapped_r,
++                   "l_after": l3, "r_after": r3},
++        "preoutput": preoutput,
++        "cipher": _permute(preoutput, IP_INV),
++    }
++
++
+ def encrypt_block(plain_bits: str, key_bits: str) -> str:
+     """One 8-bit block in, one 8-bit ciphertext block out (K1 then K2)."""
+     if not is_block_bits(plain_bits):
+diff --git a/platforms/crypto/tests/test_crypto_files_and_trace.py b/platforms/crypto/tests/test_crypto_files_and_trace.py
+new file mode 100644
+index 0000000..6d44513
+--- /dev/null
++++ b/platforms/crypto/tests/test_crypto_files_and_trace.py
+@@ -0,0 +1,344 @@
++"""Binary files through the DES / hybrid file routes, and the DES / S-DES
++round trace.
++
++The file routes used to accept only .txt; they now take any file as raw bytes,
++carry the original name inside the encrypted file and report a wrong key or a
++damaged file instead of handing back garbage. The trace endpoints show every
++intermediate value of the first block, so these tests check the trace against
++the ciphertext the ordinary route produces.
++
++Run:  python -m unittest discover -s platforms/crypto/tests
++"""
++import base64, io, os, sys, unittest
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
++import des_core, sdes_core, rsa_core, encryption
++
++# A PNG-ish payload: every byte value, including the ones a text round trip
++# would eat (nulls, CR/LF, 0x1a, high bytes) and a length that is not a multiple
++# of the DES block size.
++BINARY = bytes(range(256)) * 3 + bytes([0x89]) + b"PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + bytes(range(200, 256))
++TINY = b"\x00"
++SEVEN = b"%PDF-1."
++NINE = b"\x00\xff\x00\xff\x00\xff\x00\xff\x00"
++
++
++def sha(data):
++    import hashlib
++    return hashlib.sha256(data).hexdigest()
++
++
++class FileRouteCase(unittest.TestCase):
++    def setUp(self):
++        import app as app_module
++        self.client = app_module.app.test_client()
++
++    def encrypt(self, data, name, key, algo="des"):
++        return self.client.post("/api/file/transform",
++                                data={"file": (io.BytesIO(data), name), "action": "encrypt",
++                                      "algo": algo, "key": key},
++                                content_type="multipart/form-data")
++
++    def decrypt(self, data, name, key, original_filename="", algo="des"):
++        body = {"file": (io.BytesIO(data), name), "action": "decrypt", "algo": algo, "key": key}
++        if original_filename:
++            body["original_filename"] = original_filename
++        return self.client.post("/api/file/transform", data=body, content_type="multipart/form-data")
++
++
++class BinaryFileRoundTripTests(FileRouteCase):
++    """A .pdf, .png or .docx is encrypted as raw bytes and comes back unchanged."""
++
++    def test_a_binary_file_round_trips_byte_for_byte(self):
++        for data, name in ((BINARY, "scan.png"), (TINY, "empty.bin"), (SEVEN, "brief.pdf"),
++                           (NINE, "odd.docx")):
++            enc = self.encrypt(data, name, "secret8k")
++            self.assertEqual(enc.status_code, 200, enc.get_json())
++            self.assertIn(f"filename={name}.des.enc", enc.headers["Content-Disposition"])
++            dec = self.decrypt(enc.data, f"{name}.des.enc", "secret8k")
++            self.assertEqual(dec.status_code, 200, dec.get_json())
++            self.assertIn(f"filename={name}", dec.headers["Content-Disposition"])
++            self.assertEqual(dec.data, data, name)
++            self.assertEqual(sha(dec.data), sha(data))
++
++    def test_the_original_name_is_kept_inside_the_encrypted_file(self):
++        enc = self.encrypt(BINARY, "quarterly report.pdf", "secret8k")
++        # Whatever the page's field says, the name the file had wins.
++        dec = self.decrypt(enc.data, "renamed.des.enc", "secret8k", original_filename="restored_file.txt")
++        self.assertEqual(dec.status_code, 200, dec.get_json())
++        self.assertIn("filename=quarterly_report.pdf", dec.headers["Content-Disposition"])
++        self.assertEqual(dec.data, BINARY)
++
++    def test_the_name_is_not_sitting_in_the_clear_in_the_encrypted_file(self):
++        enc = self.encrypt(BINARY, "secret-plan.pdf", "secret8k")
++        self.assertNotIn(b"secret-plan", enc.data)
++        self.assertNotIn(b"YGDESF1", enc.data)
++
++    def test_a_wrong_key_is_reported_not_guessed(self):
++        enc = self.encrypt(BINARY, "scan.png", "secret8k")
++        bad = self.decrypt(enc.data, "scan.png.des.enc", "otherkey")
++        self.assertEqual(bad.status_code, 400)
++        self.assertFalse(bad.get_json()["success"])
++        self.assertIn("Wrong key", bad.get_json()["error"])
++        self.assertIn("damaged", bad.get_json()["error"])
++
++    def test_a_damaged_file_is_reported(self):
++        enc = self.encrypt(BINARY, "scan.png", "secret8k")
++        cut = self.decrypt(enc.data[:-3], "scan.png.des.enc", "secret8k")
++        self.assertEqual(cut.status_code, 400)
++        self.assertIn("not a whole number of 8-byte DES blocks", cut.get_json()["error"])
++        flipped = bytearray(enc.data)
++        flipped[-1] ^= 0xFF
++        broken = self.decrypt(bytes(flipped), "scan.png.des.enc", "secret8k")
++        self.assertEqual(broken.status_code, 400)
++        self.assertIn("does not check out", broken.get_json()["error"])
++
++    def test_a_file_that_was_never_encrypted_is_refused(self):
++        res = self.decrypt(b"just some text", "notes.des.enc", "secret8k")
++        self.assertEqual(res.status_code, 400)
++        self.assertIn("not a DES-encrypted file", res.get_json()["error"])
++
++    def test_a_file_encrypted_before_this_change_still_decrypts(self):
++        # The old format: raw DES blocks, no header and no stored name.
++        legacy = des_core.des_encrypt_bytes(BINARY, b"secret8k")
++        res = self.decrypt(legacy, "scan.png.des.enc", "secret8k", original_filename="scan.png")
++        self.assertEqual(res.status_code, 200, res.get_json())
++        self.assertEqual(res.data, BINARY)
++        self.assertIn("filename=scan.png", res.headers["Content-Disposition"])
++
++    def test_the_txt_path_still_works(self):
++        res = self.encrypt(b"Hello Lab", "notes.txt", "12345678")
++        self.assertEqual(res.status_code, 200)
++        back = self.decrypt(res.data, "notes.txt.des.enc", "12345678")
++        self.assertEqual(back.status_code, 200, back.get_json())
++        self.assertEqual(back.data, b"Hello Lab")
++        self.assertIn("filename=notes.txt", back.headers["Content-Disposition"])
++
++    def test_an_empty_upload_is_still_refused(self):
++        res = self.encrypt(b"", "empty.png", "secret8k")
++        self.assertEqual(res.status_code, 400)
++        self.assertIn("empty", res.get_json()["error"])
++
++    def test_a_missing_key_is_still_refused(self):
++        res = self.encrypt(BINARY, "scan.png", "")
++        self.assertEqual(res.status_code, 400)
++        self.assertIn("Key is required", res.get_json()["error"])
++
++    def test_the_size_limit_is_unchanged(self):
++        import app as app_module
++        self.assertEqual(app_module.app.config["MAX_CONTENT_LENGTH"], 3 * 1024 * 1024)
++        big = self.client.post("/api/file/transform",
++                               data={"file": (io.BytesIO(b"0" * (4 * 1024 * 1024)), "big.bin"),
++                                     "action": "hash", "algo": "sha256"},
++                               content_type="multipart/form-data")
++        self.assertEqual(big.status_code, 413)
++
++    def test_the_standalone_des_file_routes_take_binary_too(self):
++        enc = self.client.post("/api/file/encrypt/des",
++                               data={"file": (io.BytesIO(BINARY), "photo.png"), "key": "secret8k"},
++                               content_type="multipart/form-data")
++        self.assertEqual(enc.status_code, 200, enc.get_json())
++        self.assertIn("filename=photo.png.des.enc", enc.headers["Content-Disposition"])
++        dec = self.client.post("/api/file/decrypt/des",
++                               data={"file": (io.BytesIO(enc.data), "photo.png.des.enc"), "key": "secret8k"},
++                               content_type="multipart/form-data")
++        self.assertEqual(dec.status_code, 200, dec.get_json())
++        self.assertEqual(dec.data, BINARY)
++        self.assertIn("filename=photo.png", dec.headers["Content-Disposition"])
++
++
++class HybridBinaryFileTests(FileRouteCase):
++    """The hybrid route wraps an 8-byte session key; the file itself is any bytes."""
++
++    def setUp(self):
++        super().setUp()
++        self.keys = rsa_core.generate_keypair(256)
++
++    def test_a_binary_file_round_trips_through_the_hybrid_scheme(self):
++        enc = self.client.post("/api/file/encrypt/hybrid",
++                               data={"file": (io.BytesIO(BINARY), "report.docx"),
++                                     "e": str(self.keys["e"]), "n": str(self.keys["n"])},
++                               content_type="multipart/form-data")
++        self.assertEqual(enc.status_code, 200, enc.get_json())
++        body = enc.get_json()["result"]
++        self.assertEqual(body["original_filename"], "report.docx")
++        self.assertTrue(body["encrypted_key"].isdigit())
++        dec = self.client.post("/api/file/decrypt/hybrid",
++                               json={"encrypted_file_b64": body["encrypted_file_b64"],
++                                     "encrypted_key": body["encrypted_key"],
++                                     "d": str(self.keys["d"]), "n": str(self.keys["n"]),
++                                     "original_filename": "wrong-name.txt"})
++        self.assertEqual(dec.status_code, 200, dec.get_json())
++        self.assertEqual(dec.data, BINARY)
++        self.assertIn("filename=report.docx", dec.headers["Content-Disposition"])
++
++    def test_the_session_key_wrapping_is_unchanged(self):
++        enc = self.client.post("/api/file/encrypt/hybrid",
++                               data={"file": (io.BytesIO(BINARY), "report.docx"),
++                                     "e": str(self.keys["e"]), "n": str(self.keys["n"])},
++                               content_type="multipart/form-data").get_json()["result"]
++        session_key_int = rsa_core.rsa_decrypt_int(int(enc["encrypted_key"]), self.keys["d"], self.keys["n"])
++        session_key = session_key_int.to_bytes(8, "big")
++        self.assertEqual(len(session_key), 8)
++        plain = encryption.des_decrypt_file_bytes(base64.b64decode(enc["encrypted_file_b64"]),
++                                                  session_key.hex())
++        self.assertEqual(plain, BINARY)
++
++    def test_a_key_too_small_to_wrap_the_session_key_is_still_refused(self):
++        res = self.client.post("/api/file/encrypt/hybrid",
++                               data={"file": (io.BytesIO(BINARY), "report.docx"),
++                                     "e": "65537", "n": str(2**32)},
++                               content_type="multipart/form-data")
++        self.assertEqual(res.status_code, 400)
++        self.assertIn("RSA key too small", res.get_json()["error"])
++
++
++class DesTraceTests(unittest.TestCase):
++    def setUp(self):
++        import app as app_module
++        self.client = app_module.app.test_client()
++
++    def trace(self, data, key):
++        res = self.client.post("/api/encryption/des/trace", json={"data": data, "key": key})
++        self.assertEqual(res.status_code, 200, res.get_json())
++        body = res.get_json()
++        self.assertTrue(body["success"], body)
++        return body["result"]
++
++    def cipher_bytes(self, data, key):
++        res = self.client.post("/api/encryption/des", json={"data": data, "key": key})
++        return base64.b64decode(res.get_json()["result"])
++
++    def test_the_trace_ends_on_the_real_first_ciphertext_block(self):
++        for data, key in (("Hello Lab", "12345678"), ("a", "k"), ("yaoguai 妖怪", "secret8k")):
++            t = self.trace(data, key)
++            expected = self.cipher_bytes(data, key)[:8]
++            self.assertEqual(int(t["cipher"], 2).to_bytes(8, "big"), expected)
++            self.assertEqual(int(t["ip"], 2).to_bytes(8, "big"),
++                             int(des_core._permute(t["plain"], des_core.IP), 2).to_bytes(8, "big"))
++
++    def test_every_round_carries_every_value_the_brief_asks_for(self):
++        t = self.trace("Hello Lab", "12345678")
++        self.assertEqual(len(t["rounds"]), 16)
++        for index, r in enumerate(t["rounds"]):
++            self.assertEqual(r["round"], index + 1)
++            self.assertEqual(len(r["l_before"]), 32)
++            self.assertEqual(len(r["r_before"]), 32)
++            self.assertEqual(len(r["expanded"]), 48)
++            self.assertEqual(len(r["key"]), 48)
++            self.assertEqual(len(r["xored"]), 48)
++            self.assertEqual(len(r["substituted"]), 32)
++            self.assertEqual(len(r["f"]), 32)
++            self.assertEqual(len(r["l_after"]), 32)
++            self.assertEqual(len(r["r_after"]), 32)
++            self.assertEqual(len(r["sboxes"]), 8)
++            # The round really is the DES round: E(R), the XOR, f, and the swap.
++            self.assertEqual(r["expanded"], des_core._permute(r["r_before"], des_core.E))
++            self.assertEqual(r["xored"], des_core._xor(r["expanded"], r["key"]))
++            self.assertEqual(r["f"], des_core._permute(r["substituted"], des_core.P))
++            self.assertEqual(r["l_after"], r["r_before"])
++            self.assertEqual(r["r_after"], des_core._xor(r["l_before"], r["f"]))
++            if index:
++                self.assertEqual(r["l_before"], t["rounds"][index - 1]["l_after"])
++                self.assertEqual(r["r_before"], t["rounds"][index - 1]["r_after"])
++
++    def test_each_s_box_lookup_is_the_real_table_entry(self):
++        t = self.trace("Hello Lab", "12345678")
++        for r in t["rounds"]:
++            self.assertEqual("".join(b["output"] for b in r["sboxes"]), r["substituted"])
++            for box in r["sboxes"]:
++                self.assertEqual(box["value"], des_core.S_BOXES[box["box"] - 1][box["row"]][box["column"]])
++                self.assertEqual(box["output"], f"{box['value']:04b}")
++                self.assertEqual(box["input"], r["xored"][(box["box"] - 1) * 6:box["box"] * 6])
++
++    def test_the_round_keys_are_the_ones_that_built_the_ciphertext(self):
++        t = self.trace("Hello Lab", "12345678")
++        schedule = self.client.post("/api/encryption/des/key-schedule",
++                                    json={"key": "12345678"}).get_json()["result"]
++        self.assertEqual(t["subkeys"], schedule["subkeys"])
++        self.assertEqual([r["key"] for r in t["rounds"]], schedule["subkeys"])
++        self.assertEqual(t["key_hex"], schedule["key_hex"])
++
++    def test_only_the_first_block_is_traced_and_the_count_says_how_many_there_are(self):
++        for data, blocks in (("a", 1), ("12345678", 2), ("x" * 8, 2), ("x" * 16, 3)):
++            t = self.trace(data, "12345678")
++            self.assertEqual(t["block_index"], 1)
++            self.assertEqual(t["block_count"], blocks)
++            # The traced block is the padded block, so a short input shows its PKCS#7 padding.
++            self.assertEqual(t["plain"], "".join(f"{b:08b}" for b in des_core._pad(data.encode())[:8]))
++            self.assertEqual(t["block_bytes"], list(des_core._pad(data.encode())[:8]))
++
++    def test_a_key_that_needs_padding_traces_the_key_encryption_uses(self):
++        for key in ("abc", "a key much longer than eight bytes", "12345678"):
++            t = self.trace("Hello Lab", key)
++            self.assertEqual(t["key_hex"], encryption._normalize_key(key, 8).hex())
++
++    def test_the_route_needs_input_and_a_key(self):
++        self.assertEqual(self.client.post("/api/encryption/des/trace", json={"data": "x"}).status_code, 400)
++        self.assertEqual(self.client.post("/api/encryption/des/trace", json={"key": "x"}).status_code, 400)
++        self.assertEqual(self.client.get("/api/encryption/des/trace").status_code, 405)
++
++
++class SdesTraceTests(unittest.TestCase):
++    def setUp(self):
++        import app as app_module
++        self.client = app_module.app.test_client()
++
++    def trace(self, data, key):
++        body = self.client.post("/api/encryption/sdes/trace", json={"data": data, "key": key}).get_json()
++        self.assertTrue(body["success"], body)
++        return body["result"]
++
++    def test_the_trace_reaches_the_textbook_answer(self):
++        t = self.trace("01110010", "1010000010")
++        self.assertEqual(t["cipher"], "01110111")
++        self.assertEqual(t["cipher"], sdes_core.encrypt_block("01110010", "1010000010"))
++        self.assertEqual(t["k1"], "10100100")
++        self.assertEqual(t["k2"], "01000011")
++
++    def test_every_stage_is_the_real_stage(self):
++        t = self.trace("01110010", "1010000010")
++        self.assertEqual(t["ip"], sdes_core._permute(t["plain"], sdes_core.IP))
++        self.assertEqual(t["l0"], t["ip"][:4])
++        self.assertEqual(t["r0"], t["ip"][4:])
++        for stage, key in ((t["round1"], t["k1"]), (t["round2"], t["k2"])):
++            f = stage["f"]
++            self.assertEqual(stage["key"], key)
++            self.assertEqual(len(f["expanded"]), 8)
++            self.assertEqual(len(f["xored"]), 8)
++            self.assertEqual(len(f["substituted"]), 4)
++            self.assertEqual(len(f["f"]), 4)
++            self.assertEqual(f["expanded"], sdes_core._permute(stage["r_before"], sdes_core.EP))
++            self.assertEqual(f["xored"], sdes_core._xor(f["expanded"], key))
++            self.assertEqual(len(f["sboxes"]), 2)
++            for box in f["sboxes"]:
++                table = (sdes_core.S0, sdes_core.S1)[box["box"]]
++                self.assertEqual(box["value"], table[box["row"]][box["column"]])
++                self.assertEqual(box["output"], f"{box['value']:02b}")
++            self.assertEqual(stage["l_after"], sdes_core._xor(stage["l_before"], f["f"]))
++        self.assertEqual(t["sw"]["input"], t["round1"]["l_after"] + t["round1"]["r_after"])
++        self.assertEqual(t["sw"]["output"], t["round1"]["r_after"] + t["round1"]["l_after"])
++        self.assertEqual(t["round2"]["r_before"], t["round1"]["l_after"])
++        self.assertEqual(t["preoutput"], t["round2"]["l_after"] + t["round2"]["r_after"])
++        self.assertEqual(t["cipher"], sdes_core._permute(t["preoutput"], sdes_core.IP_INV))
++
++    def test_text_input_is_traced_byte_by_byte(self):
++        t = self.trace("Hello", "1010000010")
++        self.assertEqual(t["mode"], "text")
++        self.assertEqual(t["block_count"], 5)
++        self.assertEqual(t["plain"], f"{ord('H'):08b}")
++        full = self.client.post("/api/encryption/sdes",
++                                json={"data": "Hello", "key": "1010000010"}).get_json()["result"]
++        self.assertEqual(full["blocks"][0]["cipher_bits"], t["cipher"])
++
++    def test_the_route_refuses_a_bad_block_and_a_bad_key(self):
++        self.assertEqual(self.client.post("/api/encryption/sdes/trace",
++                                          json={"data": "011", "key": "1010000010"}).status_code, 200)
++        bad_key = self.client.post("/api/encryption/sdes/trace", json={"data": "01110010", "key": "101"})
++        self.assertEqual(bad_key.status_code, 400)
++        self.assertIn("10 bits", bad_key.get_json()["error"])
++        self.assertEqual(self.client.get("/api/encryption/sdes/trace").status_code, 405)
++
++
++if __name__ == "__main__":
++    unittest.main()

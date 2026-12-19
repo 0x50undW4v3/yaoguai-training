@@ -227,6 +227,11 @@ const CryptoAPI = {
     sdesKeygen: (key) => apiPost("/api/encryption/sdes/keygen", { key }),
     sdes: (data, key) => apiPost("/api/encryption/sdes", { data, key }),
     desKeySchedule: (key) => apiPost("/api/encryption/des/key-schedule", { key }),
+    // The round trace: the intermediate values of the first block, for the
+    // "show the intermediate rounds" switch. Kept apart from the cipher call so
+    // the output box still holds only the ciphertext.
+    desTrace: (data, key) => apiPost("/api/encryption/des/trace", { data, key }),
+    sdesTrace: (data, key) => apiPost("/api/encryption/sdes/trace", { data, key }),
   },
   decryption: {
     xor:  (data, key) => apiPost("/api/decryption/xor",  { data, key }),
@@ -236,6 +241,11 @@ const CryptoAPI = {
     aes:  (data, key) => apiPost("/api/decryption/aes",  { data, key }),
     rsa:  (data, d, n, mode) => apiPost("/api/decryption/rsa", { data, d, n, mode: mode || "text" }),
     sdes: (data, key) => apiPost("/api/decryption/sdes", { data, key }),
+  },
+  // Generate key: one random key in the shape a tool needs, made on the server
+  // (DES odd parity, S-DES 10 bits, AES 16 bytes). 3DES asks for three at once.
+  keys: {
+    generate: (algorithm) => apiPost("/api/keys/generate", { algorithm }),
   },
   keyExchange: {
     dhParameters: (bits) => apiPost("/api/keyexchange/dh/parameters", { bits }),

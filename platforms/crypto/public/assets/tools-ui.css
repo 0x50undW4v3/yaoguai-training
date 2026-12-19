@@ -96,9 +96,23 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
   animation:fx-in .45s var(--ease); }
 .tool-detail[hidden]{ display:none; }
 
+/* ---------- Generate key: a small button beside a key field ----------
+   The field keeps its full width; the button sits at its end and never wraps
+   onto its own line, so a key field reads the same as any other field. */
+.key-row{ display:flex; align-items:center; gap:8px; }
+.key-row input{ flex:1 1 auto; min-width:0; }
+.key-gen{ flex:0 0 auto; white-space:nowrap; }
+
+/* ---------- the round-trace switch (DES / S-DES) ---------- */
+.tools-main .param label.param-check{ display:flex; align-items:center; gap:9px; margin:0;
+  font-size:13px; color:var(--paper-dim); cursor:pointer; }
+.tools-main .param label.param-check:hover{ color:var(--paper); }
+.tools-main .param label.param-check input[type="checkbox"]{ width:16px; height:16px; min-width:16px;
+  margin:0; padding:0; border:1px solid var(--line); background:#000; flex:none;
+  accent-color:var(--yg-red); cursor:pointer; }
+
 /* ---------- pipeline builder ---------- */
-.pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }
-.pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.pipe-builder{ flex-direction:column; align-items:stretch; gap:14px; }.pipe-toolbar{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
 .pipe-toolbar select{ width:auto; min-width:220px; }
 
 

@@ -146,6 +146,66 @@ def _run_rounds(block_bits: str, round_keys) -> str:
     return _permute(right + left, IP_INV)  # note the final swap
 
 
+def _round_function_trace(right4: str, round_key8: str) -> dict:
+    """fK's inner steps, kept instead of thrown away: E/P, the XOR with the round
+    key, both S-box lookups and P4."""
+    expanded = _permute(right4, EP)
+    xored = _xor(expanded, round_key8)
+    boxes = []
+    for index, box in enumerate((S0, S1)):
+        block = xored[index * 4:(index + 1) * 4]
+        row = int(block[0] + block[3], 2)
+        column = int(block[1:3], 2)
+        value = box[row][column]
+        boxes.append({"box": index, "input": block, "row": row,
+                      "column": column, "value": value, "output": f"{value:02b}"})
+    substituted = "".join(box["output"] for box in boxes)
+    return {"expanded": expanded, "xored": xored, "sboxes": boxes,
+            "substituted": substituted, "f": _permute(substituted, P4)}
+
+
+def encrypt_block_trace(block_bits: str, key_bits: str) -> dict:
+    """One S-DES block, stage by stage: IP, fK1, SW, fK2 and IP^-1.
+
+    Every value is a bit string, so the trace can be followed with the course
+    slides and checked against encrypt_block()'s answer.
+    """
+    if not is_block_bits(block_bits):
+        raise ValueError("S-DES block must be 8 bits, for example 01110010")
+    schedule = key_schedule(key_bits)
+    ip = _permute(block_bits, IP)
+    l0, r0 = ip[:4], ip[4:]
+
+    # fK1 works on (L0, R0): L1 = L0 XOR F(R0, K1), R1 = R0.
+    first = _round_function_trace(r0, schedule["k1"])
+    l1 = _xor(l0, first["f"])
+    r1 = r0
+
+    # SW exchanges the two halves, so fK2 works on R1 and L1.
+    swapped_l, swapped_r = r1, l1
+    second = _round_function_trace(swapped_r, schedule["k2"])
+    l3 = _xor(swapped_l, second["f"])
+    r3 = swapped_r
+
+    preoutput = l3 + r3
+    return {
+        "plain": block_bits,
+        "k1": schedule["k1"],
+        "k2": schedule["k2"],
+        "ip": ip,
+        "l0": l0,
+        "r0": r0,
+        "round1": {"key": schedule["k1"], "f": first, "l_before": l0, "r_before": r0,
+                   "l_after": l1, "r_after": r1},
+        "sw": {"input": l1 + r1, "output": swapped_l + swapped_r,
+               "left": swapped_l, "right": swapped_r},
+        "round2": {"key": schedule["k2"], "f": second, "l_before": swapped_l, "r_before": swapped_r,
+                   "l_after": l3, "r_after": r3},
+        "preoutput": preoutput,
+        "cipher": _permute(preoutput, IP_INV),
+    }
+
+
 def encrypt_block(plain_bits: str, key_bits: str) -> str:
     """One 8-bit block in, one 8-bit ciphertext block out (K1 then K2)."""
     if not is_block_bits(plain_bits):

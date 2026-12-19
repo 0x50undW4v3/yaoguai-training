@@ -70,6 +70,7 @@ API/
 ├── dh_core.py           # manual Diffie-Hellman (primes, generators, public keys, shared secret)
 ├── dss_core.py          # manual DSS/DSA signatures (uses the dh_core number theory)
 ├── pipeline_core.py     # pipeline engine: PipelineStep base class, step registry, stage log
+├── keygen_core.py       # random keys in the shape each tool needs (DES odd parity, 10-bit S-DES, 16-byte AES)
 ├── aes_core.py           # manual AES-128 (verified against FIPS-197 test vector)
 ├── stream_core.py        # manual XOR and RC4
 ├── rsa_core.py           # manual RSA (prime gen, key gen, modpow)
@@ -157,6 +158,8 @@ internally to the bytes each algorithm needs.
 | POST | `/api/encryption/aes` | `{"data": "hi", "key": "0123456789abcdef"}` |
 | POST | `/api/decryption/aes` | `{"data": "<base64>", "key": "0123456789abcdef"}` |
 | POST | `/api/encryption/des/key-schedule` | `{"key": "12345678"}` -> PC-1, C0/D0, the 16 shifts and the 16 round keys |
+| POST | `/api/encryption/des/trace` | `{"data": "Hello Lab", "key": "12345678"}` -> every intermediate value of the first DES block: IP, L0/R0, and for each of the 16 rounds L(i-1), R(i-1), E(R), the round key, E(R) XOR K, the 8 S-box lookups (input, row, column, value) and L(i), R(i), then the preoutput and the ciphertext block |
+| POST | `/api/encryption/sdes/trace` | `{"data": "01110010", "key": "1010000010"}` -> IP, fK1, SW, fK2 and IP^-1 for the first S-DES block, every value a bit string |
 | POST | `/api/encryption/sdes` | `{"data": "01110010", "key": "1010000010"}` -> 8-bit block; text input is encrypted block by block |
 | POST | `/api/decryption/sdes` | `{"data": "01110111", "key": "1010000010"}` |
 | POST | `/api/encryption/sdes/keygen` | `{}` (random key) or `{"key": "1010000010"}` -> key, P10, C0/D0, K1, K2 |
@@ -167,6 +170,33 @@ internally to the bytes each algorithm needs.
 Keys for DES/AES are any UTF-8 string; they're padded/truncated to the
 required byte length (8 bytes for DES, 16 for AES-128) - this is a teaching
 convenience, not a secure key-derivation function.
+
+### Generating a key
+
+The **Generate key** button beside every key field asks the backend for a
+random key in the shape that tool needs (`keygen_core.py`), so the format rules
+live with the ciphers and not in the browser. Every key is printable ASCII, so
+one character is one byte and the key survives the trip through a form field
+and back as JSON.
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/api/keys/generate` | `{"algorithm": "des"}` -> `{"algorithm": "des", "key": "amb=bgnW", "keys": ["amb=bgnW"], "count": 1, "length_bytes": 8, "label": "DES", "note": "DES key: 8 bytes, odd parity on every byte."}` |
+
+`algorithm` is one of `des`, `3des`, `aes` (also `aes-128`), `rc4`, `xor` or
+`sdes` (also `s-des`), case and spaces ignored. `3des` answers with three
+independent DES keys in `keys`; every other type answers with one. `key` repeats
+the first entry for callers that only fill one field. An unknown algorithm is a
+400 naming the known ones.
+
+- **DES** (`des`, and each key of `3des`): 8 printable characters whose ASCII
+  values already have an odd number of 1 bits, so every byte has odd parity the
+  way DES keys are specified. DES itself ignores the parity bits (PC-1 drops
+  them); the keys carry them because that is what a real DES key looks like.
+- **AES-128**: 16 characters = 16 bytes.
+- **RC4**: 16 characters.
+- **XOR**: 16 hex digits (8 bytes) used as a repeating key.
+- **S-DES**: 10 binary digits.
 
 ### Hashing
 
@@ -236,6 +266,38 @@ with no usable characters falls back to `yaoguai-output.txt`. Empty or
 whitespace-only `text` is refused with `400` and a readable error rather than
 saved as an empty file. This is what the **Download** button beside every
 tool's **Copy** button calls.
+
+### Encrypted files (File Crypto)
+
+| Method | Endpoint | Body |
+|---|---|---|
+| POST | `/api/file/transform` | multipart: `file`, `action` (`encrypt`/`decrypt`/`encode`/`decode`/`hash`/`verify`), `algo`, the key fields, `original_filename` |
+| POST | `/api/file/encrypt/des` | multipart: `file`, `key` -> `<name>.des.enc` |
+| POST | `/api/file/decrypt/des` | multipart: `file`, `key` -> the original file |
+| POST | `/api/file/encrypt/hybrid` | multipart: `file`, `e`, `n` -> `{"encrypted_file_b64": ..., "encrypted_key": ..., "original_filename": ...}` |
+| POST | `/api/file/decrypt/hybrid` | JSON: `{"encrypted_file_b64": ..., "encrypted_key": ..., "d": ..., "n": ...}` -> the original file |
+
+Any file type is accepted (the 1 MB file limit is unchanged): the bytes are
+encrypted as they are, so a `.pdf`, a `.png` or a `.docx` works exactly like a
+`.txt` and the round trip is byte-identical.
+
+**The DES file container.** A DES-encrypted file is no longer bare ciphertext:
+
+```text
+YGDES1\n | DES( YGDESF1 | name length (1 byte) | original name (UTF-8) | the file's bytes )
+```
+
+The original name travels inside the encryption, not in front of it, so it does
+not leak to whoever holds the encrypted file, and decryption puts the file back
+under the name it had. The leading `YGDES1` marker identifies the new shape; a
+file without it is the plain ciphertext this API wrote before, and it still
+decrypts (under the name in the request, since it never stored one).
+
+Because the payload is padded by `_pad()`, decryption can check the padding and
+the container marker: a wrong key, a file cut short, or a damaged block is a
+`400` with a sentence a person can act on ("Wrong key, or the file was
+damaged: ...") instead of a file full of garbage bytes. The hybrid route wraps
+the same container in its RSA-wrapped session key, unchanged.
 
 ## F. curl examples
 

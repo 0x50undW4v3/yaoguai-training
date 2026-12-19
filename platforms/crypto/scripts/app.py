@@ -31,6 +31,7 @@ import sdes_core
 import dh_core
 import dss_core
 import pipeline_core
+import keygen_core
 from rsa_core import rsa_encrypt_int, rsa_decrypt_int
 
 HOST = "127.0.0.1"
@@ -359,6 +360,23 @@ def des_key_schedule_route():
     })
 
 
+@app.route("/api/encryption/des/trace", methods=["POST"])
+def des_trace_route():
+    """Every intermediate value of the first DES block of this input.
+
+    The page asks for this when the round trace is switched on: the ciphertext
+    still comes from /api/encryption/des, so the output box and the Download
+    button are unchanged, and this only supplies the working to show under the
+    form.
+    """
+    data = get_json()
+    try:
+        require(data, "data", "key")
+        return ok(encryption.des_encrypt_trace(data["data"], data["key"]))
+    except ValueError as e:
+        return err(str(e))
+
+
 @app.route("/api/encryption/3des", methods=["POST"])
 def triple_des_encrypt_route():
     data = get_json()
@@ -366,6 +384,22 @@ def triple_des_encrypt_route():
         require(data, "data", "key1", "key2")
         return ok(encryption.triple_des_encrypt(
             data["data"], data["key1"], data["key2"], data.get("key3")))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/keys/generate", methods=["POST"])
+def generate_key_route():
+    """A fresh random key in the exact shape one tool needs.
+
+    The tools page asks for this when its Generate key button is pressed: the
+    rules (odd parity for DES, 10 bits for S-DES, 16 bytes for AES) stay on the
+    server, next to the ciphers that depend on them, and the page only puts the
+    key in the field.
+    """
+    data = get_json()
+    try:
+        return ok(keygen_core.generate(data.get("algorithm")))
     except ValueError as e:
         return err(str(e))
 
@@ -396,6 +430,17 @@ def sdes_encrypt_route():
     try:
         require(data, "data", "key")
         return ok(encryption.sdes_encrypt_detailed(data["data"], data["key"]))
+    except ValueError as e:
+        return err(str(e))
+
+
+@app.route("/api/encryption/sdes/trace", methods=["POST"])
+def sdes_trace_route():
+    """IP, fK1, SW, fK2 and IP^-1 for the first S-DES block of this input."""
+    data = get_json()
+    try:
+        require(data, "data", "key")
+        return ok(encryption.sdes_encrypt_trace(data["data"], data["key"]))
     except ValueError as e:
         return err(str(e))
 
@@ -822,6 +867,28 @@ def pipeline_step_route():
 
 
 # ---------------------------------------------------- FILE ENCRYPT / DECRYPT
+def restore_file_name(stored, typed, uploaded, fallback="decrypted.bin"):
+    """The name to save a decrypted file under.
+
+    The name kept inside an encrypted file wins: it is the name the file had
+    before it was encrypted, so encrypting and decrypting a file gives it back
+    under the same name, whatever the page's field says. Next comes the name
+    typed in the page, then the uploaded name with its encryption suffix taken
+    off, and finally a plain default.
+    """
+    if stored:
+        return os.path.basename(str(stored).replace("\\", "/")).strip() or fallback
+    typed = str(typed or "").strip()
+    if typed:
+        return secure_filename(typed) or fallback
+    upload = secure_filename(uploaded or "")
+    for suffix in (".des.enc", ".aes.enc", ".3des.enc", ".rc4.enc", ".xor.enc",
+                   ".hybrid.enc", ".enc"):
+        if upload.endswith(suffix):
+            return upload[:-len(suffix)] or fallback
+    return upload or fallback
+
+
 @app.route("/api/file/transform", methods=["POST"])
 def file_transform_route():
     action = request.form.get("action", "encrypt").lower().strip()
@@ -842,8 +909,8 @@ def file_transform_route():
             session_key_int = rsa_decrypt_int(enc_key_int, d_int, n_int)
             session_key_bytes = session_key_int.to_bytes(8, "big")
             encrypted_file = base64.b64decode(data["encrypted_file_b64"])
-            plain = encryption.des_decrypt_file_bytes(encrypted_file, session_key_bytes.hex())
-            orig_name = secure_filename(str(data.get("original_filename") or "decrypted.txt").strip()) or "decrypted.txt"
+            plain, stored_name = encryption.des_decrypt_file(encrypted_file, session_key_bytes.hex())
+            orig_name = restore_file_name(stored_name, data.get("original_filename"), "")
             return send_file(io.BytesIO(plain), as_attachment=True, download_name=orig_name, mimetype="application/octet-stream")
         except Exception as e:
             return err(f"Hybrid decryption failed: {e}")
@@ -855,7 +922,7 @@ def file_transform_route():
     raw_bytes = file.read()
     if not raw_bytes:
         return err("Uploaded file is empty.")
-    orig_name = secure_filename(file.filename) or "file.txt"
+    orig_name = secure_filename(file.filename) or "file.bin"
 
     # 1. Hashing
     if action == "hash":
@@ -905,7 +972,7 @@ def file_transform_route():
                 key = request.form.get("key", "").strip()
                 if not key:
                     return err("Key is required.")
-                out = encryption.des_encrypt_file_bytes(raw_bytes, key)
+                out = encryption.des_encrypt_file_bytes(raw_bytes, key, original_name=orig_name)
                 ext = ".des.enc"
             elif algo == "aes":
                 key = request.form.get("key", "").strip()
@@ -942,7 +1009,8 @@ def file_transform_route():
                 if n <= 2**64:
                     return err("RSA key too small to wrap an 8-byte session key. Generate at least a 128-bit key pair.")
                 session_key_bytes = os.urandom(8)
-                encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex())
+                encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex(),
+                                                                   original_name=orig_name)
                 session_key_int = int.from_bytes(session_key_bytes, "big")
                 encrypted_key = rsa_encrypt_int(session_key_int, e, n)
                 return ok({
@@ -983,13 +1051,13 @@ def file_transform_route():
 
     # 5. Decryption
     if action == "decrypt":
-        restore_name = secure_filename(str(request.form.get("original_filename", "")).strip()) or "decrypted.txt"
+        stored_name = None
         try:
             if algo == "des":
                 key = request.form.get("key", "").strip()
                 if not key:
                     return err("Key is required.")
-                out = encryption.des_decrypt_file_bytes(raw_bytes, key)
+                out, stored_name = encryption.des_decrypt_file(raw_bytes, key)
             elif algo == "aes":
                 key = request.form.get("key", "").strip()
                 if not key:
@@ -1027,10 +1095,11 @@ def file_transform_route():
                     encrypted_file = raw_bytes
                 session_key_int = rsa_decrypt_int(enc_key_int, d_int, n_int)
                 session_key_bytes = session_key_int.to_bytes(8, "big")
-                out = encryption.des_decrypt_file_bytes(encrypted_file, session_key_bytes.hex())
+                out, stored_name = encryption.des_decrypt_file(encrypted_file, session_key_bytes.hex())
             else:
                 return err(f"Unsupported decrypt algorithm: {algo}")
 
+            restore_name = restore_file_name(stored_name, request.form.get("original_filename", ""), file.filename)
             return send_file(io.BytesIO(out), as_attachment=True, download_name=restore_name, mimetype="application/octet-stream")
         except Exception as e:
             return err(f"Decryption failed: {e}")
@@ -1065,9 +1134,10 @@ def file_encrypt_des_route():
     if not file or not file.filename:
         return err("No file selected.")
 
-    orig_name = secure_filename(file.filename)
-    if not orig_name.lower().endswith(".txt"):
-        return err("Only .txt files are supported.")
+    # Any file type: DES takes the bytes as they are, so a .pdf, a .png or a
+    # .docx works exactly like a .txt. The name is kept inside the encrypted
+    # file, so decryption can hand the file back under the name it had.
+    orig_name = secure_filename(file.filename) or "file.bin"
 
     key = request.form.get("key", "").strip()
     if not key:
@@ -1078,7 +1148,7 @@ def file_encrypt_des_route():
         return err("Uploaded file is empty.")
 
     try:
-        encrypted = encryption.des_encrypt_file_bytes(raw_bytes, key)
+        encrypted = encryption.des_encrypt_file_bytes(raw_bytes, key, original_name=orig_name)
     except Exception as e:
         return err(f"Encryption failed: {e}")
 
@@ -1103,31 +1173,21 @@ def file_decrypt_des_route():
     if not key:
         return err("Key is required.")
 
-    orig_name = request.form.get("original_filename", "").strip()
-    if not orig_name:
-        upl_name = secure_filename(file.filename)
-        if upl_name.endswith(".des.enc"):
-            orig_name = upl_name[:-8]
-        elif upl_name.endswith(".enc"):
-            orig_name = upl_name[:-4]
-        else:
-            orig_name = "decrypted.txt"
-    else:
-        orig_name = secure_filename(orig_name)
-
     raw_bytes = file.read()
     if not raw_bytes:
         return err("Uploaded file is empty.")
 
     try:
-        plain = encryption.des_decrypt_file_bytes(raw_bytes, key)
+        plain, stored_name = encryption.des_decrypt_file(raw_bytes, key)
     except Exception as e:
         return err(f"Decryption failed: {e}")
+
+    restore_name = restore_file_name(stored_name, request.form.get("original_filename", ""), file.filename)
 
     return send_file(
         io.BytesIO(plain),
         as_attachment=True,
-        download_name=orig_name,
+        download_name=restore_name,
         mimetype="application/octet-stream"
     )
 
@@ -1140,9 +1200,9 @@ def file_encrypt_hybrid_route():
     if not file or not file.filename:
         return err("No file selected.")
 
-    orig_name = secure_filename(file.filename)
-    if not orig_name.lower().endswith(".txt"):
-        return err("Only .txt files are supported.")
+    # Any file type, the same as the plain DES route: the hybrid scheme wraps
+    # the DES key, and DES itself does not care what the bytes mean.
+    orig_name = secure_filename(file.filename) or "file.bin"
 
     raw_bytes = file.read()
     if not raw_bytes:
@@ -1159,7 +1219,8 @@ def file_encrypt_hybrid_route():
 
     try:
         session_key_bytes = os.urandom(8)
-        encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex())
+        encrypted_file = encryption.des_encrypt_file_bytes(raw_bytes, session_key_bytes.hex(),
+                                                           original_name=orig_name)
         session_key_int = int.from_bytes(session_key_bytes, "big")
         encrypted_key = rsa_encrypt_int(session_key_int, e, n)
     except Exception as exc:
@@ -1200,13 +1261,11 @@ def file_decrypt_hybrid_route():
         session_key_int = rsa_decrypt_int(enc_key_int, d_int, n_int)
         session_key_bytes = session_key_int.to_bytes(8, "big")
         encrypted_file = base64.b64decode(data["encrypted_file_b64"])
-        plain = encryption.des_decrypt_file_bytes(encrypted_file, session_key_bytes.hex())
+        plain, stored_name = encryption.des_decrypt_file(encrypted_file, session_key_bytes.hex())
     except Exception as e:
         return err(f"Hybrid decryption failed: {e}")
 
-    orig_name = secure_filename(str(data.get("original_filename") or "decrypted.txt").strip())
-    if not orig_name:
-        orig_name = "decrypted.txt"
+    orig_name = restore_file_name(stored_name, data.get("original_filename"), "")
     return send_file(
         io.BytesIO(plain),
         as_attachment=True,
