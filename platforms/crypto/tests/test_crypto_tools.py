@@ -6,7 +6,7 @@ import base64, hashlib, os, sys, unittest, urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import encoding, md5_core, sha1_core, sha256_core, stream_core, aes_core, des_core, rsa_core
-import sdes_core, dh_core, dss_core, pipeline_core
+import sdes_core, dh_core, dss_core, pipeline_core, encryption, decryption
 
 SAMPLES = [b"", b"a", b"ab", b"abc", b"Hello, World!", "yaoguai 妖怪 & co/?=".encode("utf-8"), bytes(range(256))]
 
@@ -164,6 +164,45 @@ class RsaKeygenTests(unittest.TestCase):
         self.assertEqual((keys["e"] * keys["d"]) % keys["phi"], 1)
 
 
+class RsaNumberModeTests(unittest.TestCase):
+    """Number mode: the input IS the integer m, the way the slides teach RSA."""
+
+    def test_slide_example(self):
+        # p=53, q=59 -> n=3127, phi=3016, e=3, d=2011; m=3 -> c=27 -> 3
+        self.assertEqual(rsa_core.rsa_encrypt_number("3", 3, 3127), 27)
+        self.assertEqual(rsa_core.rsa_decrypt_number("27", 2011, 3127), 3)
+
+    def test_text_mode_is_unchanged(self):
+        # "65" as text is 0x3635, not the number 65; text mode keeps that reading.
+        self.assertEqual(rsa_core.text_to_int("65"), 0x3635)
+        keys = rsa_core.generate_keypair(128)
+        cipher = encryption.rsa_encrypt("hi", keys["e"], keys["n"])
+        self.assertEqual(decryption.rsa_decrypt(cipher, keys["d"], keys["n"]), "hi")
+
+    def test_generated_key_round_trip(self):
+        keys = rsa_core.generate_keypair(128)
+        cipher = rsa_core.rsa_encrypt_number("12345", keys["e"], keys["n"])
+        self.assertEqual(rsa_core.rsa_decrypt_number(str(cipher), keys["d"], keys["n"]), 12345)
+
+    def test_number_mode_result_is_a_number_not_characters(self):
+        # 27^2011 mod 3127 = 3; text mode would turn 3 into a control character.
+        self.assertEqual(decryption.rsa_decrypt_number("27", 2011, 3127), "3")
+        self.assertNotEqual(decryption.rsa_decrypt("27", 2011, 3127), "3")
+
+    def test_non_integers_are_rejected(self):
+        for bad in ("abc", "6 5", "", "1_0", "27.0", "٣"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                rsa_core.rsa_encrypt_number(bad, 3, 3127)
+
+    def test_message_must_be_smaller_than_n(self):
+        with self.assertRaises(ValueError) as caught:
+            rsa_core.rsa_encrypt_number("4000", 17, 3233)
+        self.assertIn("smaller than the modulus", str(caught.exception))
+        self.assertIn("4000", str(caught.exception))
+        with self.assertRaises(ValueError):
+            rsa_core.rsa_decrypt_number("3233", 2753, 3233)
+
+
 class PipelineTests(unittest.TestCase):
     def test_des_then_sha1_example(self):
         result = pipeline_core.run_pipeline(
@@ -239,6 +278,17 @@ class PipelineStepTests(unittest.TestCase):
             pipeline_core.run_step({"algorithm": "nope"}, "abc")
         with self.assertRaises(ValueError):
             pipeline_core.run_step(None, "abc")
+
+    def test_rsa_number_steps(self):
+        steps = {step["id"]: step for step in pipeline_core.describe_steps()}
+        self.assertIn("rsa_encrypt_number", steps)
+        self.assertIn("rsa_decrypt_number", steps)
+        enc = pipeline_core.run_step(
+            {"algorithm": "rsa_encrypt_number", "params": {"e": "3", "n": "3127"}}, "3", index=1)
+        self.assertEqual(enc["output"], "27")
+        dec = pipeline_core.run_step(
+            {"algorithm": "rsa_decrypt_number", "params": {"d": "2011", "n": "3127"}}, enc["output"], index=2)
+        self.assertEqual(dec["output"], "3")
 
     def test_three_des_round_trip(self):
         keys = {"key1": "K1K1K1K1", "key2": "K2K2K2K2"}

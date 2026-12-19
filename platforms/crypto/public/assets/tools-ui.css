@@ -169,3 +169,15 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
 .pipe-status{ font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
 .pipe-status.bad{ color:#ff8c92; }
 .pipe-step-bad{ border-left-color:#ff2d3a; }
+
+/* ---------- raw API response (every request, nothing hidden) ---------- */
+.raw-response{ margin-top:16px; border:1px solid var(--line); background:#000; animation:fx-in .45s var(--ease); }
+.raw-response[hidden]{ display:none; }
+.raw-response summary{ cursor:pointer; padding:10px 14px; font-family:var(--mono); font-size:12px;
+  letter-spacing:.08em; text-transform:uppercase; color:var(--paper-dim); }
+.raw-response summary:hover{ color:#fff; }
+.raw-response[open] summary{ color:var(--paper); border-bottom:1px solid var(--line-soft); }
+.raw-response-head{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px 0; }
+.raw-response-endpoint{ font-family:var(--mono); font-size:11.5px; color:var(--paper-faint); overflow-wrap:anywhere; }
+.raw-response-json{ margin:0; padding:10px 14px 14px; max-height:340px; overflow:auto; font-family:var(--mono);
+  font-size:12px; line-height:1.55; color:var(--paper-dim); white-space:pre; }

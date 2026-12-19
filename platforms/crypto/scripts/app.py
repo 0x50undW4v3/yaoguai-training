@@ -402,12 +402,29 @@ def rsa_generate_keys_route():
     })
 
 
+def rsa_input_mode(data):
+    """The RSA tool's input mode: text (bytes of the message) or number (the integer m).
+
+    Defaults to text so every existing caller - and every pipeline step - keeps
+    the behaviour it had before number mode existed.
+    """
+    mode = str(data.get("mode") or "text").strip().lower()
+    if mode not in ("text", "number"):
+        raise ValueError('mode must be "text" or "number".')
+    return mode
+
+
 @app.route("/api/encryption/rsa", methods=["POST"])
 def rsa_encrypt_route():
     data = get_json()
     try:
         require(data, "data", "e", "n")
-        return ok(encryption.rsa_encrypt(data["data"], int(data["e"]), int(data["n"])))
+        mode = rsa_input_mode(data)
+        e = to_int(data.get("e"), "e")
+        n = to_int(data.get("n"), "n")
+        if mode == "number":
+            return ok(encryption.rsa_encrypt_number(data["data"], e, n))
+        return ok(encryption.rsa_encrypt(data["data"], e, n))
     except ValueError as e:
         return err(str(e))
 
@@ -595,11 +612,20 @@ def aes_decrypt_route():
 @app.route("/api/decryption/rsa", methods=["POST"])
 def rsa_decrypt_route():
     data = get_json()
+    mode = "text"
     try:
         require(data, "data", "d", "n")
-        return ok(decryption.rsa_decrypt(data["data"], int(data["d"]), int(data["n"])))
+        mode = rsa_input_mode(data)
+        d_key = to_int(data.get("d"), "d")
+        n = to_int(data.get("n"), "n")
+        if mode == "number":
+            return ok(decryption.rsa_decrypt_number(data["data"], d_key, n))
+        return ok(decryption.rsa_decrypt(data["data"], d_key, n))
     except ValueError as e:
-        return err("Invalid RSA parameters.")
+        # Number mode explains exactly what was wrong with m, c or n; text mode
+        # keeps its old one-line message so existing callers see no change.
+        detail = str(e).strip()
+        return err(detail if (mode == "number" and detail) else "Invalid RSA parameters.")
 
 
 # ----------------------------------------------------------------- HASHING

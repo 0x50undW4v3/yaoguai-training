@@ -88,6 +88,19 @@ function responseError(res, json) {
   return error;
 }
 
+/* The full JSON the last request came back with, so the tools page can show
+   it. Recorded for failures too: an error body is part of what the API returned. */
+let lastRawResponse = null;
+
+function recordRawResponse(path, request, response, status) {
+  lastRawResponse = {
+    path,
+    request: request === undefined ? null : request,
+    status: status || 0,
+    response: response === undefined ? null : response,
+  };
+}
+
 async function apiPost(path, body) {
   const headers = { "Content-Type": "application/json" };
   const token = getAuthToken();
@@ -100,6 +113,7 @@ async function apiPost(path, body) {
   });
   let json;
   try { json = await res.json(); } catch (e) { json = null; }
+  recordRawResponse(path, body, json, res.status);
   if (!res.ok || !json || json.error) {
     throw responseError(res, json);
   }
@@ -117,6 +131,7 @@ async function apiGet(path) {
   });
   let json;
   try { json = await res.json(); } catch (e) { json = null; }
+  recordRawResponse(path, null, json, res.status);
   if (!res.ok || !json || json.error) {
     throw responseError(res, json);
   }
@@ -156,10 +171,13 @@ async function apiFetch(path, bodyOrFormData, isJson = false) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(a.href);
-    return { downloaded: true, filename };
+    const fileResult = { downloaded: true, filename };
+    recordRawResponse(path, null, { result: fileResult, content_type: res.headers.get("Content-Type") || "" }, res.status);
+    return fileResult;
   }
   let json;
   try { json = await res.json(); } catch (e) { json = null; }
+  recordRawResponse(path, null, json, res.status);
   if (!res.ok || !json || json.error) {
     throw responseError(res, json);
   }
@@ -184,7 +202,7 @@ const CryptoAPI = {
     des3: (data, key1, key2, key3) => apiPost("/api/encryption/3des", { data, key1, key2, key3 }),
     aes:  (data, key) => apiPost("/api/encryption/aes",  { data, key }),
     rsaGenerateKeys: (bits) => apiPost("/api/encryption/rsa/generate-keys", { bits }),
-    rsa:  (data, e, n) => apiPost("/api/encryption/rsa", { data, e, n }),
+    rsa:  (data, e, n, mode) => apiPost("/api/encryption/rsa", { data, e, n, mode: mode || "text" }),
     sdesKeygen: (key) => apiPost("/api/encryption/sdes/keygen", { key }),
     sdes: (data, key) => apiPost("/api/encryption/sdes", { data, key }),
     desKeySchedule: (key) => apiPost("/api/encryption/des/key-schedule", { key }),
@@ -195,7 +213,7 @@ const CryptoAPI = {
     des:  (data, key) => apiPost("/api/decryption/des",  { data, key }),
     des3: (data, key1, key2, key3) => apiPost("/api/decryption/3des", { data, key1, key2, key3 }),
     aes:  (data, key) => apiPost("/api/decryption/aes",  { data, key }),
-    rsa:  (data, d, n) => apiPost("/api/decryption/rsa", { data, d, n }),
+    rsa:  (data, d, n, mode) => apiPost("/api/decryption/rsa", { data, d, n, mode: mode || "text" }),
     sdes: (data, key) => apiPost("/api/decryption/sdes", { data, key }),
   },
   keyExchange: {
@@ -242,6 +260,10 @@ const CryptoAPI = {
       const isJson = !(bodyOrFormData instanceof FormData);
       return apiFetch("/api/file/decrypt/hybrid", bodyOrFormData, isJson);
     },
+  },
+  raw: {
+    last: () => lastRawResponse,
+    clear: () => { lastRawResponse = null; },
   },
   auth: {
     getToken: getAuthToken,

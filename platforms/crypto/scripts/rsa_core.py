@@ -7,8 +7,14 @@ Manual (educational) RSA implementation, following the slides' mechanism:
 Encryption: c = m^e mod n. Decryption: m = c^d mod n.
 Uses small Miller-Rabin primality test to generate demo-sized primes;
 real RSA needs 1024+ bit primes, which this is NOT intended to produce.
+
+Two input shapes are supported, and they never share code:
+  - text   : the message's UTF-8 bytes are read as one big integer (text_to_int)
+  - number : the message IS the integer m, so m = 65 encrypts to 65^e mod n
+             and the course slides' examples (n=3127, e=3, m=3 -> 27) work.
 """
 import random
+import re
 
 
 def _is_probable_prime(n, rounds=20):
@@ -81,6 +87,55 @@ def rsa_encrypt_int(m: int, e: int, n: int) -> int:
 
 def rsa_decrypt_int(c: int, d: int, n: int) -> int:
     return pow(c, d, n)
+
+
+# Base-10 digits only: int() alone would also accept "1_0", "0x10"-like text
+# and non-ASCII digits, which would make "number mode" quietly ambiguous.
+_NUMBER_RE = re.compile(r"[+-]?[0-9]+", re.ASCII)
+
+
+def parse_number(value, field="message") -> int:
+    """Read a whole number typed as text, with a readable error."""
+    raw = "" if value is None else str(value).strip()
+    if raw == "":
+        raise ValueError(f"Number mode needs a {field}: type a whole number, e.g. 65.")
+    if not _NUMBER_RE.fullmatch(raw):
+        raise ValueError(f"Number mode needs a base-10 whole number, but the {field} is '{raw}'. Digits only, e.g. 65.")
+    return int(raw)
+
+
+def _check_modulus(n: int) -> None:
+    if n < 2:
+        raise ValueError(f"The modulus n must be a whole number greater than 1, not {n}.")
+
+
+def rsa_encrypt_number(message, e: int, n: int) -> int:
+    """Encrypt a plain number: c = m^e mod n.
+
+    The slide example: n=3127, e=3, m=3 -> 27.
+    """
+    _check_modulus(n)
+    m = parse_number(message, "message integer m")
+    if m < 0:
+        raise ValueError("Number mode needs a non-negative message integer m.")
+    if m >= n:
+        raise ValueError(f"Message integer m = {m} must be smaller than the modulus n = {n}. "
+                         "Use a smaller m, or generate a bigger key pair.")
+    return rsa_encrypt_int(m, e, n)
+
+
+def rsa_decrypt_number(ciphertext, d: int, n: int) -> int:
+    """Decrypt a plain-number ciphertext: m = c^d mod n.
+
+    The slide example: n=3127, d=2011, c=27 -> 3.
+    """
+    _check_modulus(n)
+    c = parse_number(ciphertext, "ciphertext integer c")
+    if c < 0:
+        raise ValueError("Number mode needs a non-negative ciphertext integer c.")
+    if c >= n:
+        raise ValueError(f"Ciphertext integer c = {c} must be smaller than the modulus n = {n}.")
+    return rsa_decrypt_int(c, d, n)
 
 
 def text_to_int(text: str) -> int:

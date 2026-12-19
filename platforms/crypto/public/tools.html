@@ -63,6 +63,15 @@
     <textarea id="output" readonly spellcheck="false" placeholder="Result appears here"></textarea>
     <div class="tool-msg" id="msg" role="status"></div>
 
+    <details class="raw-response" id="raw-response" hidden>
+      <summary>Raw response</summary>
+      <div class="raw-response-head">
+        <span class="raw-response-endpoint" id="raw-endpoint"></span>
+        <button class="btn btn-ghost btn-sm" type="button" id="raw-copy">Copy</button>
+      </div>
+      <pre class="raw-response-json" id="raw-json"></pre>
+    </details>
+
     <div class="continue-elsewhere">
       <p>Stuck, or need a real wordlist? Copies your current input, then opens one of these in a new tab:</p>
       <div class="continue-links">

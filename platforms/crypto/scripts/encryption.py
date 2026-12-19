@@ -10,6 +10,7 @@ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
 from des_core import des_encrypt_bytes
 from aes_core import aes_encrypt_bytes
 from rsa_core import rsa_encrypt_int, text_to_int, generate_keypair
+import rsa_core
 import sdes_core
 
 
@@ -215,6 +216,15 @@ def rsa_encrypt(message: str, e: int, n: int) -> str:
     m = text_to_int(message)
     c = rsa_encrypt_int(m, e, n)
     return str(c)
+
+
+def rsa_encrypt_number(message: str, e: int, n: int) -> str:
+    """Number mode: the input is the integer m itself, c = m^e mod n as a number.
+
+    Kept apart from rsa_encrypt() on purpose: text mode reads the message's
+    bytes, so "65" would become 0x3635 = 13877 instead of the number 65.
+    """
+    return str(rsa_core.rsa_encrypt_number(message, e, n))
 
 
 def rsa_generate_keys(bits: int = 512):

@@ -8,6 +8,7 @@ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
 from des_core import des_decrypt_bytes
 from aes_core import aes_decrypt_bytes
 from rsa_core import rsa_decrypt_int, int_to_text
+import rsa_core
 from encryption import _normalize_key
 import sdes_core
 
@@ -145,3 +146,8 @@ def rsa_decrypt(cipher_int_str: str, d_key: int, n: int) -> str:
     c = int(cipher_int_str)
     m = rsa_decrypt_int(c, d_key, n)
     return int_to_text(m)
+
+
+def rsa_decrypt_number(cipher_int_str: str, d_key: int, n: int) -> str:
+    """Number mode: m = c^d mod n, returned as a plain number, not characters."""
+    return str(rsa_core.rsa_decrypt_number(cipher_int_str, d_key, n))

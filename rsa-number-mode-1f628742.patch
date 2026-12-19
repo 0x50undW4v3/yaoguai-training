@@ -1,0 +1,735 @@
+diff --git a/platforms/crypto/public/assets/tools-ui.css b/platforms/crypto/public/assets/tools-ui.css
+index 8473ff2..10b893d 100644
+--- a/platforms/crypto/public/assets/tools-ui.css
++++ b/platforms/crypto/public/assets/tools-ui.css
+@@ -169,3 +169,15 @@ body::before{ content:""; position:fixed; inset:0; z-index:0; pointer-events:non
+ .pipe-status{ font-family:var(--mono); font-size:12px; color:var(--paper-faint); }
+ .pipe-status.bad{ color:#ff8c92; }
+ .pipe-step-bad{ border-left-color:#ff2d3a; }
++
++/* ---------- raw API response (every request, nothing hidden) ---------- */
++.raw-response{ margin-top:16px; border:1px solid var(--line); background:#000; animation:fx-in .45s var(--ease); }
++.raw-response[hidden]{ display:none; }
++.raw-response summary{ cursor:pointer; padding:10px 14px; font-family:var(--mono); font-size:12px;
++  letter-spacing:.08em; text-transform:uppercase; color:var(--paper-dim); }
++.raw-response summary:hover{ color:#fff; }
++.raw-response[open] summary{ color:var(--paper); border-bottom:1px solid var(--line-soft); }
++.raw-response-head{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px 0; }
++.raw-response-endpoint{ font-family:var(--mono); font-size:11.5px; color:var(--paper-faint); overflow-wrap:anywhere; }
++.raw-response-json{ margin:0; padding:10px 14px 14px; max-height:340px; overflow:auto; font-family:var(--mono);
++  font-size:12px; line-height:1.55; color:var(--paper-dim); white-space:pre; }
+diff --git a/platforms/crypto/public/assets/user-manual.md b/platforms/crypto/public/assets/user-manual.md
+index 42b467d..25493d1 100644
+--- a/platforms/crypto/public/assets/user-manual.md
++++ b/platforms/crypto/public/assets/user-manual.md
+@@ -24,6 +24,7 @@ Navigate to **Tools** in the top navigation bar (`tools.html`) to access the int
+ - **Sidebar**: Select any cryptographic primitive organized by category: Encoding (Hex, Base64, ASCII, URL), Encryption (XOR, RC4, DES, DES round keys, 3DES, AES, S-DES, RSA, RSA key generation, Diffie-Hellman, DSS signatures), Hashing (MD5, SHA-1, SHA-256, bcrypt), Cracking, Pipeline, and File Crypto.
+ - **Mode Switch**: Toggle between operations (e.g., Encode / Decode, Encrypt / Decrypt, Hash / Verify).
+ - **Output → Input**: Instantly copies the current result into the input box to chain operations together.
++- **Raw response**: every run opens a collapsible block under the output showing the exact JSON the API returned, with a **Copy** button. Nothing the backend computes is hidden: if a value is not in the readable output, it is in there.
+ - **API Status**: The top bar chip monitors real-time connectivity to the local Flask backend.
+ 
+ ---
+@@ -75,8 +76,9 @@ Under **Crack a hash**, three dedicated modes assist with CTF challenges and aud
+ - **DES round keys**: the DES key schedule step by step: PC-1, the 28-bit halves C0 and D0, all 16 left shifts and the 16 round keys produced by PC-2.
+ - **Diffie-Hellman**: **Parameters** picks a demo prime p and a generator g, **Public key** turns a private key into a public key, **Shared secret** computes the shared number from the other side's public key, and **Two-party demo** runs a whole exchange for both sides.
+ - **DSS signatures**: **Parameters** picks p, q and g, **Key pair** creates the private key x and public key y, **Sign** signs the message in the input box, and **Verify** checks a signature against y.
++- **RSA**: a public-key demo with two input modes. **Text** reads the message's bytes as one integer, so keep the message short (this is the original behaviour). **Number** reads the input as a plain whole number m: encryption returns m^e mod n and decryption returns c^d mod n as a number, which is how the course slides teach it (n = 3127, e = 3, m = 3 -> 27, and 27^d with d = 2011 gives 3 back). Number mode rejects non-integers and an m that is not smaller than n, with a message naming the values. **Generate keys** inside the tool fills n, e and d and prints p, q, n, phi(n), e and d in the detail panel.
+ - **RSA key generation**: produces a full key pair and shows p, q, n, phi(n), e and d.
+-- **Pipeline**: chain algorithms one step at a time. Pick an algorithm, add it, fill in its parameters, then press **Run step** on that card: the step works on the output of the step above (the input box for the first step) and appends one stage to the stage log under the builder, so the log grows as you work and nothing already logged is run again. Steps are grouped in the picker as **Decrypt / decode**, **Encrypt / encode**, **Symmetric** (RC4, XOR: the same step both ways) and **Hash** (one-way). Each card's **input** dropdown picks where its data comes from: the step above, the input box, or any earlier step's output, which is how you decrypt a ciphertext that a hash step sits after. **Remove** deletes a step, **Clear log** empties the stage log, **Reset builder** clears both, and **Run all steps** still runs the whole chain from the top. The stage log shows each stage's number, algorithm, parameters, input, output, named outputs and time in ms; a step that fails shows its error on the card and leaves the log untouched. **Load DES -> SHA-1 example** fills in the example from the project brief: `Hello Lab` -> DES encrypt with K1 -> SHA-1 over the ciphertext, returning `{ciphertext, digest}`.
++- **Pipeline**: chain algorithms one step at a time. Pick an algorithm, add it, fill in its parameters, then press **Run step** on that card: the step works on the output of the step above (the input box for the first step) and appends one stage to the stage log under the builder, so the log grows as you work and nothing already logged is run again. Steps are grouped in the picker as **Decrypt / decode**, **Encrypt / encode**, **Symmetric** (RC4, XOR: the same step both ways) and **Hash** (one-way). Each card's **input** dropdown picks where its data comes from: the step above, the input box, or any earlier step's output, which is how you decrypt a ciphertext that a hash step sits after. **Remove** deletes a step, **Clear log** empties the stage log, **Reset builder** clears both, and **Run all steps** still runs the whole chain from the top. The stage log shows each stage's number, algorithm, parameters, input, output, named outputs and time in ms; a step that fails shows its error on the card and leaves the log untouched. **Load DES -> SHA-1 example** fills in the example from the project brief: `Hello Lab` -> DES encrypt with K1 -> SHA-1 over the ciphertext, returning `{ciphertext, digest}`. **RSA encrypt (number)** and **RSA decrypt (number)** are the pipeline's numeric RSA steps, for data that is a whole number rather than text.
+ 
+ ---
+ 
+diff --git a/platforms/crypto/public/js/api.js b/platforms/crypto/public/js/api.js
+index 0b82b04..fd19349 100644
+--- a/platforms/crypto/public/js/api.js
++++ b/platforms/crypto/public/js/api.js
+@@ -88,6 +88,19 @@ function responseError(res, json) {
+   return error;
+ }
+ 
++/* The full JSON the last request came back with, so the tools page can show
++   it. Recorded for failures too: an error body is part of what the API returned. */
++let lastRawResponse = null;
++
++function recordRawResponse(path, request, response, status) {
++  lastRawResponse = {
++    path,
++    request: request === undefined ? null : request,
++    status: status || 0,
++    response: response === undefined ? null : response,
++  };
++}
++
+ async function apiPost(path, body) {
+   const headers = { "Content-Type": "application/json" };
+   const token = getAuthToken();
+@@ -100,6 +113,7 @@ async function apiPost(path, body) {
+   });
+   let json;
+   try { json = await res.json(); } catch (e) { json = null; }
++  recordRawResponse(path, body, json, res.status);
+   if (!res.ok || !json || json.error) {
+     throw responseError(res, json);
+   }
+@@ -117,6 +131,7 @@ async function apiGet(path) {
+   });
+   let json;
+   try { json = await res.json(); } catch (e) { json = null; }
++  recordRawResponse(path, null, json, res.status);
+   if (!res.ok || !json || json.error) {
+     throw responseError(res, json);
+   }
+@@ -156,10 +171,13 @@ async function apiFetch(path, bodyOrFormData, isJson = false) {
+     a.click();
+     document.body.removeChild(a);
+     URL.revokeObjectURL(a.href);
+-    return { downloaded: true, filename };
++    const fileResult = { downloaded: true, filename };
++    recordRawResponse(path, null, { result: fileResult, content_type: res.headers.get("Content-Type") || "" }, res.status);
++    return fileResult;
+   }
+   let json;
+   try { json = await res.json(); } catch (e) { json = null; }
++  recordRawResponse(path, null, json, res.status);
+   if (!res.ok || !json || json.error) {
+     throw responseError(res, json);
+   }
+@@ -184,7 +202,7 @@ const CryptoAPI = {
+     des3: (data, key1, key2, key3) => apiPost("/api/encryption/3des", { data, key1, key2, key3 }),
+     aes:  (data, key) => apiPost("/api/encryption/aes",  { data, key }),
+     rsaGenerateKeys: (bits) => apiPost("/api/encryption/rsa/generate-keys", { bits }),
+-    rsa:  (data, e, n) => apiPost("/api/encryption/rsa", { data, e, n }),
++    rsa:  (data, e, n, mode) => apiPost("/api/encryption/rsa", { data, e, n, mode: mode || "text" }),
+     sdesKeygen: (key) => apiPost("/api/encryption/sdes/keygen", { key }),
+     sdes: (data, key) => apiPost("/api/encryption/sdes", { data, key }),
+     desKeySchedule: (key) => apiPost("/api/encryption/des/key-schedule", { key }),
+@@ -195,7 +213,7 @@ const CryptoAPI = {
+     des:  (data, key) => apiPost("/api/decryption/des",  { data, key }),
+     des3: (data, key1, key2, key3) => apiPost("/api/decryption/3des", { data, key1, key2, key3 }),
+     aes:  (data, key) => apiPost("/api/decryption/aes",  { data, key }),
+-    rsa:  (data, d, n) => apiPost("/api/decryption/rsa", { data, d, n }),
++    rsa:  (data, d, n, mode) => apiPost("/api/decryption/rsa", { data, d, n, mode: mode || "text" }),
+     sdes: (data, key) => apiPost("/api/decryption/sdes", { data, key }),
+   },
+   keyExchange: {
+@@ -243,6 +261,10 @@ const CryptoAPI = {
+       return apiFetch("/api/file/decrypt/hybrid", bodyOrFormData, isJson);
+     },
+   },
++  raw: {
++    last: () => lastRawResponse,
++    clear: () => { lastRawResponse = null; },
++  },
+   auth: {
+     getToken: getAuthToken,
+     setToken: setAuthToken,
+diff --git a/platforms/crypto/public/js/tools.js b/platforms/crypto/public/js/tools.js
+index 4d36184..a0bd159 100644
+--- a/platforms/crypto/public/js/tools.js
++++ b/platforms/crypto/public/js/tools.js
+@@ -65,12 +65,12 @@ const TOOLS = [
+         run: (i, p) => T.decryption.sdes(i.trim(), p.sdes_key).then(fmtSdesDecrypt) },
+       { name: "Generate key", endpoint: "/api/encryption/sdes/keygen", needsInput: false,
+         run: (i, p) => T.encryption.sdesKeygen(p.sdes_key).then(fmtSdesKey) } ] },
+-  { id: "rsa", name: "RSA", desc: "Public-key demo. Generate a key pair, then encrypt with (e, n) and decrypt with (d, n). Keep messages short.",
++  { id: "rsa", name: "RSA", desc: "Public-key demo. Text mode encrypts a short message's bytes; Number mode encrypts a plain whole number m, the way the course slides do it (n = 3127, e = 3, m = 3 -> 27). Generate a key pair, then encrypt with (e, n) and decrypt with (d, n).",
+     custom: "rsa",
+     params: [ { id: "n", label: "n (modulus)", placeholder: "click Generate keys", area: true }, { id: "e", label: "e (public exponent)", placeholder: "65537" }, { id: "d", label: "d (private exponent)", placeholder: "needed to decrypt", area: true } ],
+     modes: [
+-      { name: "Encrypt", endpoint: "/api/encryption/rsa", run: (i, p) => T.encryption.rsa(i, p.e, p.n) },
+-      { name: "Decrypt", endpoint: "/api/decryption/rsa", run: (i, p) => T.decryption.rsa(i.trim(), p.d, p.n) } ] },
++      { name: "Encrypt", endpoint: "/api/encryption/rsa", run: (i, p) => T.encryption.rsa(i, p.e, p.n, state.rsaMode) },
++      { name: "Decrypt", endpoint: "/api/decryption/rsa", run: (i, p) => T.decryption.rsa(i.trim(), p.d, p.n, state.rsaMode) } ] },
+   { id: "rsa-keygen", name: "RSA key generation", custom: "rsa-keygen",
+     desc: "Generate a whole RSA key pair and see every value: the two primes p and q, the modulus n, phi(n), the public exponent e and the private exponent d.",
+     params: [] },
+@@ -171,12 +171,40 @@ const TOOLS = [
+ 
+ const $ = (id) => document.getElementById(id);
+ const els = { list: $("tools-list"), title: $("tool-title"), desc: $("tool-desc"), modes: $("mode-switch"),
+-  input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn") };
+-const state = { tool: null, mode: 0, values: {} };
++  input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn"),
++  raw: $("raw-response"), rawEndpoint: $("raw-endpoint"), rawJson: $("raw-json") };
++const state = { tool: null, mode: 0, values: {}, rsaMode: "text" };
+ const byId = (id) => TOOLS.find(t => t.id === id);
+ 
+ function setMsg(text, kind){ els.msg.textContent = text || ""; els.msg.className = "tool-msg" + (kind ? " " + kind : ""); }
+ 
++/* ---------- raw response: the full JSON the API sent back ---------- */
++function hideRaw(){
++  if (!els.raw) return;
++  els.raw.hidden = true;
++  els.raw.open = false;
++  if (els.rawJson) els.rawJson.textContent = "";
++  if (els.rawEndpoint) els.rawEndpoint.textContent = "";
++}
++
++function renderRaw(){
++  if (!els.raw) return;
++  const raw = (T.raw && T.raw.last) ? T.raw.last() : null;
++  if (!raw){ hideRaw(); return; }
++  els.raw.hidden = false;
++  if (els.rawEndpoint)
++    els.rawEndpoint.textContent = (raw.path || "") + (raw.status ? "   HTTP " + raw.status : "");
++  let text;
++  try { text = JSON.stringify(raw.response, null, 2); }
++  catch (e){ text = String(raw.response); }
++  if (els.rawJson) els.rawJson.textContent = (text == null || text === "") ? "(empty response body)" : text;
++}
++
++function resetRaw(){
++  if (T.raw && T.raw.clear) T.raw.clear();
++  hideRaw();
++}
++
+ function buildList(){
+   els.list.innerHTML = "";
+   TOOLS.forEach(t => {
+@@ -521,7 +549,7 @@ function renderFileEncryptUI() {
+       }
+     }
+ 
+-    runBtn.disabled = true;
++    runBtn.disabled = true; resetRaw();
+     statusSpan.textContent = cat === "hash" ? "Computing hash…" : "Processing…";
+     statusSpan.className = "tool-msg";
+ 
+@@ -621,6 +649,7 @@ function renderFileEncryptUI() {
+       statusSpan.textContent = err.message || "Operation failed.";
+       statusSpan.className = "tool-msg bad";
+     } finally {
++      renderRaw();
+       runBtn.disabled = false;
+     }
+   });
+@@ -973,7 +1002,7 @@ function renderFileDecryptUI() {
+       formData.append("expected_hash", exp);
+     }
+ 
+-    runBtn.disabled = true;
++    runBtn.disabled = true; resetRaw();
+     statusSpan.textContent = cat === "verify" ? "Verifying checksum…" : "Processing…";
+     statusSpan.className = "tool-msg";
+ 
+@@ -995,6 +1024,7 @@ function renderFileDecryptUI() {
+       statusSpan.textContent = err.message || "Operation failed.";
+       statusSpan.className = "tool-msg bad";
+     } finally {
++      renderRaw();
+       runBtn.disabled = false;
+     }
+   });
+@@ -1002,10 +1032,45 @@ function renderFileDecryptUI() {
+   els.params.appendChild(container);
+ }
+ 
++/* Text / Number switch for the RSA tool: same message, two readings of it. */
++function rsaModeRow(){
++  const wrap = document.createElement("div");
++  wrap.className = "param-full";
++  const lab = document.createElement("label");
++  lab.textContent = "Input mode";
++  lab.style.cssText = "margin:0;font-size:12.5px;color:var(--paper-dim)";
++  const sw = document.createElement("div");
++  sw.className = "mode-switch"; sw.id = "rsa-mode-switch"; sw.setAttribute("role", "tablist");
++  sw.style.marginBottom = "0";
++  [["text", "Text"], ["number", "Number"]].forEach(([value, label]) => {
++    const b = document.createElement("button");
++    b.type = "button"; b.textContent = label; b.setAttribute("role", "tab");
++    b.className = state.rsaMode === value ? "on" : "";
++    b.addEventListener("click", () => {
++      if (state.rsaMode === value) return;
++      state.rsaMode = value;
++      renderParams(); renderMeta();
++      const decrypting = state.tool.modes[state.mode] && state.tool.modes[state.mode].name === "Decrypt";
++      setMsg(value === "number"
++        ? (decrypting ? "Number mode: the input is the ciphertext integer c." : "Number mode: the input is the whole number m itself.")
++        : "Text mode: the input is a message, read byte by byte.", "ok");
++    });
++    sw.appendChild(b);
++  });
++  const note = document.createElement("span");
++  note.className = "pipe-note";
++  note.textContent = state.rsaMode === "number"
++    ? "c = m^e mod n, and c^d mod n gives m back. Try the slides: n = 3127, e = 3, m = 3 -> 27."
++    : "The message's bytes become one integer, so keep it short.";
++  wrap.append(lab, sw, note);
++  return wrap;
++}
++
+ function renderParams(){
+   const defs = currentParams();
+   els.params.innerHTML = "";
+   els.params.style.display = (defs.length || state.tool.custom === "rsa") ? "" : "none";
++  if (state.tool.custom === "rsa") els.params.appendChild(rsaModeRow());
+   defs.forEach(p => {
+     const wrap = document.createElement("div"); wrap.className = "param";
+     const lab = document.createElement("label"); lab.textContent = p.label; lab.htmlFor = "p-" + p.id;
+@@ -1044,12 +1109,26 @@ function renderParams(){
+     [[128, "128-bit (instant)"], [256, "256-bit"], [512, "512-bit"], [1024, "1024-bit (slow)"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; if (v === 256) o.selected = true; bits.appendChild(o); });
+     const b = document.createElement("button"); b.className = "btn btn-ghost btn-sm"; b.type = "button"; b.textContent = "Generate keys";
+     b.addEventListener("click", async () => {
+-      b.disabled = true; setMsg("Generating keys…");
++      b.disabled = true; setMsg("Generating keys…"); resetRaw();
+       try {
+         const k = await T.encryption.rsaGenerateKeys(parseInt(bits.value, 10));
+         ["n", "e", "d"].forEach(f => { state.values[f] = String(k[f]); const el = $("p-" + f); if (el) el.value = String(k[f]); });
++        // Every value the backend computed is printed, not just the three the
++        // fields need: p, q and phi(n) used to be thrown away.
++        showDetail([`p = ${k.p}`,
++                    `q = ${k.q}`,
++                    `n = p * q = ${k.n}`,
++                    `phi(n) = (p-1)(q-1) = ${k.phi}`,
++                    `e = ${k.e} (coprime with phi(n))`,
++                    `d = e^-1 mod phi(n) = ${k.d}`, "",
++                    `${k.bits}-bit demo key pair. n, e and d are filled in below;`,
++                    "encrypt with (e, n), decrypt with (d, n)."].join("\n"));
++        // The output box shows the same six lines the key generation tool prints,
++        // so the values are readable even before the next Encrypt replaces them.
++        els.output.value = RSA_KEYGEN_FIELDS.map(([id, label]) => `${label}: ${k[id]}`).join("\n");
+         setMsg("Key pair generated.", "ok");
+       } catch (err){ setMsg(err.message, "bad"); }
++      renderRaw();
+       b.disabled = false;
+     });
+     row.append(bits, b); els.params.appendChild(row);
+@@ -1079,6 +1158,11 @@ function renderMeta(){
+     : state.tool.id === "crack" ? "paste a hash, e.g. 5f4dcc3b5aa765d61d8327deb882cf99" : "Type or paste text here…";
+   $("input-label").textContent = m.inputLabel || defaultLabel;
+   els.input.placeholder = m.placeholder || defaultPlaceholder;
++  // Number mode reads the same box as a whole number, so say so.
++  if (state.tool.id === "rsa" && state.rsaMode === "number"){
++    $("input-label").textContent = m.name === "Decrypt" ? "Ciphertext c (a whole number)" : "Message m (a whole number)";
++    els.input.placeholder = m.name === "Decrypt" ? "e.g. 27" : "e.g. 3";
++  }
+   // Modes that take no input (key generation, parameters) hide the input box.
+   const usesInput = m.needsInput !== false;
+   els.input.style.display = usesInput ? "" : "none";
+@@ -1087,7 +1171,8 @@ function renderMeta(){
+ 
+ function selectTool(id){
+   const t = byId(id) || byId("hex");
+-  state.tool = t; state.mode = 0; state.values = {};
++  state.tool = t; state.mode = 0; state.values = {}; state.rsaMode = "text";
++  resetRaw();
+   els.title.textContent = t.name; els.desc.textContent = t.desc;
+   els.list.querySelectorAll("a").forEach(a => a.classList.toggle("current", a.dataset.id === t.id));
+   els.output.value = ""; setMsg(""); showDetail("");
+@@ -1138,7 +1223,7 @@ async function run(){
+   currentParams().forEach(p => { params[p.id] = (state.values[p.id] != null ? state.values[p.id] : (p.value || "")).toString(); });
+   const missing = currentParams().filter(p => !p.optional && p.id !== "rounds" && !params[p.id].trim());
+   if (missing.length){ setMsg("Fill in: " + missing.map(p => p.label).join(", "), "bad"); return; }
+-  els.run.disabled = true; setMsg("Working…");
++  els.run.disabled = true; setMsg("Working…"); resetRaw();
+   try {
+     const res = await m.run(input, params);
+     // A mode may return { output, detail }: the output is the value you can chain,
+@@ -1154,6 +1239,7 @@ async function run(){
+   } catch (err){
+     els.output.value = ""; showDetail(""); setMsg(err.message || "Request failed.", "bad");
+   }
++  renderRaw();
+   els.run.disabled = false;
+ }
+ 
+@@ -1161,6 +1247,9 @@ async function checkApi(){
+   const chip = $("api-status");
+   try { await T.hashing.md5("ping"); chip.textContent = "API: online"; }
+   catch (e){ chip.textContent = "API: offline"; }
++  // The health check runs on its own; it is not a result of anything the
++  // person asked for, so keep it out of the raw-response block.
++  resetRaw();
+ }
+ 
+ /* ---------- detail panel (key schedules, block tables, pipeline log) ---------- */
+@@ -1338,7 +1427,7 @@ function renderRsaKeygenUI(){
+ async function runRsaKeygen(){
+   const picker = $("rsa-keygen-bits");
+   const bits = parseInt(picker ? picker.value : "128", 10);
+-  els.run.disabled = true; setMsg("Generating keys…");
++  els.run.disabled = true; setMsg("Generating keys…"); resetRaw();
+   try {
+     const k = await T.encryption.rsaGenerateKeys(bits);
+     RSA_KEYGEN_FIELDS.forEach(([id]) => {
+@@ -1354,6 +1443,7 @@ async function runRsaKeygen(){
+                 "Encrypt with (e, n) in the RSA tool; decrypt with (d, n)."].join("\n"));
+     setMsg("Key pair generated.", "ok");
+   } catch (err){ setMsg(err.message || "Key generation failed.", "bad"); }
++  renderRaw();
+   els.run.disabled = false;
+ }
+ 
+@@ -1735,6 +1825,7 @@ async function runPipelineStep(index, options){
+   step.error = ""; step.busy = true;
+   if (!quiet) setMsg("Running step " + (index + 1) + ": " + pipeDef(step.algorithm).name + "...");
+   renderPipelineUI();
++  resetRaw();
+ 
+   try {
+     const res = await T.pipeline.step(
+@@ -1752,9 +1843,11 @@ async function runPipelineStep(index, options){
+     els.output.value = asText(stage.output);
+     if (!quiet) setMsg("Stage " + stage.stage + " logged: " + stage.name + ".", "ok");
+   } catch (err){
++    renderRaw();
+     return pipeFail(index, err.message || "That step failed.", quiet);
+   }
+ 
++  renderRaw();
+   step.busy = false;
+   renderPipelineUI();
+   return true;
+@@ -1789,6 +1882,21 @@ els.run.addEventListener("click", run);
+ els.input.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run(); });
+ $("use-btn").addEventListener("click", () => { if (els.output.value){ els.input.value = els.output.value; els.output.value = ""; setMsg("Output moved to input."); } });
+ $("clear-btn").addEventListener("click", () => { els.input.value = ""; els.output.value = ""; setMsg(""); });
++$("raw-copy").addEventListener("click", async () => {
++  const text = els.rawJson ? els.rawJson.textContent : "";
++  if (!text) return;
++  try { await navigator.clipboard.writeText(text); setMsg("Raw response copied.", "ok"); }
++  catch (e){
++    // Clipboard API needs a secure context; fall back to a temporary selection.
++    const holder = document.createElement("textarea");
++    holder.value = text;
++    holder.style.position = "fixed"; holder.style.opacity = "0";
++    document.body.appendChild(holder); holder.select();
++    try { document.execCommand("copy"); setMsg("Raw response copied.", "ok"); }
++    catch (err){ setMsg("Could not copy the raw response.", "bad"); }
++    document.body.removeChild(holder);
++  }
++});
+ $("copy-btn").addEventListener("click", async () => {
+   if (!els.output.value) return;
+   try { await navigator.clipboard.writeText(els.output.value); setMsg("Copied.", "ok"); }
+diff --git a/platforms/crypto/public/tools.html b/platforms/crypto/public/tools.html
+index 707fad1..facf99c 100644
+--- a/platforms/crypto/public/tools.html
++++ b/platforms/crypto/public/tools.html
+@@ -63,6 +63,15 @@
+     <textarea id="output" readonly spellcheck="false" placeholder="Result appears here"></textarea>
+     <div class="tool-msg" id="msg" role="status"></div>
+ 
++    <details class="raw-response" id="raw-response" hidden>
++      <summary>Raw response</summary>
++      <div class="raw-response-head">
++        <span class="raw-response-endpoint" id="raw-endpoint"></span>
++        <button class="btn btn-ghost btn-sm" type="button" id="raw-copy">Copy</button>
++      </div>
++      <pre class="raw-response-json" id="raw-json"></pre>
++    </details>
++
+     <div class="continue-elsewhere">
+       <p>Stuck, or need a real wordlist? Copies your current input, then opens one of these in a new tab:</p>
+       <div class="continue-links">
+diff --git a/platforms/crypto/scripts/app.py b/platforms/crypto/scripts/app.py
+index 985a691..e81a330 100644
+--- a/platforms/crypto/scripts/app.py
++++ b/platforms/crypto/scripts/app.py
+@@ -402,12 +402,29 @@ def rsa_generate_keys_route():
+     })
+ 
+ 
++def rsa_input_mode(data):
++    """The RSA tool's input mode: text (bytes of the message) or number (the integer m).
++
++    Defaults to text so every existing caller - and every pipeline step - keeps
++    the behaviour it had before number mode existed.
++    """
++    mode = str(data.get("mode") or "text").strip().lower()
++    if mode not in ("text", "number"):
++        raise ValueError('mode must be "text" or "number".')
++    return mode
++
++
+ @app.route("/api/encryption/rsa", methods=["POST"])
+ def rsa_encrypt_route():
+     data = get_json()
+     try:
+         require(data, "data", "e", "n")
+-        return ok(encryption.rsa_encrypt(data["data"], int(data["e"]), int(data["n"])))
++        mode = rsa_input_mode(data)
++        e = to_int(data.get("e"), "e")
++        n = to_int(data.get("n"), "n")
++        if mode == "number":
++            return ok(encryption.rsa_encrypt_number(data["data"], e, n))
++        return ok(encryption.rsa_encrypt(data["data"], e, n))
+     except ValueError as e:
+         return err(str(e))
+ 
+@@ -595,11 +612,20 @@ def aes_decrypt_route():
+ @app.route("/api/decryption/rsa", methods=["POST"])
+ def rsa_decrypt_route():
+     data = get_json()
++    mode = "text"
+     try:
+         require(data, "data", "d", "n")
+-        return ok(decryption.rsa_decrypt(data["data"], int(data["d"]), int(data["n"])))
++        mode = rsa_input_mode(data)
++        d_key = to_int(data.get("d"), "d")
++        n = to_int(data.get("n"), "n")
++        if mode == "number":
++            return ok(decryption.rsa_decrypt_number(data["data"], d_key, n))
++        return ok(decryption.rsa_decrypt(data["data"], d_key, n))
+     except ValueError as e:
+-        return err("Invalid RSA parameters.")
++        # Number mode explains exactly what was wrong with m, c or n; text mode
++        # keeps its old one-line message so existing callers see no change.
++        detail = str(e).strip()
++        return err(detail if (mode == "number" and detail) else "Invalid RSA parameters.")
+ 
+ 
+ # ----------------------------------------------------------------- HASHING
+diff --git a/platforms/crypto/scripts/decryption.py b/platforms/crypto/scripts/decryption.py
+index c2129ae..978af01 100644
+--- a/platforms/crypto/scripts/decryption.py
++++ b/platforms/crypto/scripts/decryption.py
+@@ -8,6 +8,7 @@ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
+ from des_core import des_decrypt_bytes
+ from aes_core import aes_decrypt_bytes
+ from rsa_core import rsa_decrypt_int, int_to_text
++import rsa_core
+ from encryption import _normalize_key
+ import sdes_core
+ 
+@@ -145,3 +146,8 @@ def rsa_decrypt(cipher_int_str: str, d_key: int, n: int) -> str:
+     c = int(cipher_int_str)
+     m = rsa_decrypt_int(c, d_key, n)
+     return int_to_text(m)
++
++
++def rsa_decrypt_number(cipher_int_str: str, d_key: int, n: int) -> str:
++    """Number mode: m = c^d mod n, returned as a plain number, not characters."""
++    return str(rsa_core.rsa_decrypt_number(cipher_int_str, d_key, n))
+diff --git a/platforms/crypto/scripts/encryption.py b/platforms/crypto/scripts/encryption.py
+index 79cfd3d..cf6e56d 100644
+--- a/platforms/crypto/scripts/encryption.py
++++ b/platforms/crypto/scripts/encryption.py
+@@ -10,6 +10,7 @@ from stream_core import xor_crypt_bytes, rc4_crypt_bytes
+ from des_core import des_encrypt_bytes
+ from aes_core import aes_encrypt_bytes
+ from rsa_core import rsa_encrypt_int, text_to_int, generate_keypair
++import rsa_core
+ import sdes_core
+ 
+ 
+@@ -217,5 +218,14 @@ def rsa_encrypt(message: str, e: int, n: int) -> str:
+     return str(c)
+ 
+ 
++def rsa_encrypt_number(message: str, e: int, n: int) -> str:
++    """Number mode: the input is the integer m itself, c = m^e mod n as a number.
++
++    Kept apart from rsa_encrypt() on purpose: text mode reads the message's
++    bytes, so "65" would become 0x3635 = 13877 instead of the number 65.
++    """
++    return str(rsa_core.rsa_encrypt_number(message, e, n))
++
++
+ def rsa_generate_keys(bits: int = 512):
+     return generate_keypair(bits)
+diff --git a/platforms/crypto/scripts/pipeline_core.py b/platforms/crypto/scripts/pipeline_core.py
+index 9f6d97a..8a0efbb 100644
+--- a/platforms/crypto/scripts/pipeline_core.py
++++ b/platforms/crypto/scripts/pipeline_core.py
+@@ -322,6 +322,38 @@ class RsaDecryptStep(PipelineStep):
+         return decryption.rsa_decrypt(data, d, n), {"n": str(n)}, {}
+ 
+ 
++class RsaEncryptNumberStep(PipelineStep):
++    id = "rsa_encrypt_number"
++    name = "RSA encrypt (number)"
++    summary = "Encrypt a plain whole number m with the public exponent e and modulus n: c = m^e mod n."
++    kind = "encrypt"
++    params = ({"id": "e", "label": "e (public exponent)", "required": True, "placeholder": "65537"},
++              {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
++    produces = "ciphertext"
++
++    def run(self, data, meta):
++        e = _int_param(self, meta, "e")
++        n = _int_param(self, meta, "n")
++        ciphertext = encryption.rsa_encrypt_number(data.strip(), e, n)
++        return ciphertext, {"n": str(n), "e": str(e)}, {"ciphertext": ciphertext}
++
++
++class RsaDecryptNumberStep(PipelineStep):
++    id = "rsa_decrypt_number"
++    name = "RSA decrypt (number)"
++    summary = "Decrypt a whole-number ciphertext c with the private exponent d and modulus n: m = c^d mod n."
++    kind = "decrypt"
++    params = ({"id": "d", "label": "d (private exponent)", "required": True, "placeholder": "from key generation"},
++              {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
++    produces = "plaintext"
++
++    def run(self, data, meta):
++        d = _int_param(self, meta, "d")
++        n = _int_param(self, meta, "n")
++        plaintext = decryption.rsa_decrypt_number(data.strip(), d, n)
++        return plaintext, {"n": str(n)}, {"plaintext": plaintext}
++
++
+ STEPS = (
+     HexEncodeStep, HexDecodeStep, Base64EncodeStep, Base64DecodeStep,
+     DesEncryptStep, DesDecryptStep, TripleDesEncryptStep, TripleDesDecryptStep,
+@@ -329,6 +361,7 @@ STEPS = (
+     Rc4Step, XorStep,
+     Md5Step, Sha1Step, Sha256Step,
+     RsaEncryptStep, RsaDecryptStep,
++    RsaEncryptNumberStep, RsaDecryptNumberStep,
+ )
+ 
+ REGISTRY = {step.id: step for step in STEPS}
+diff --git a/platforms/crypto/scripts/rsa_core.py b/platforms/crypto/scripts/rsa_core.py
+index 78fb567..dbcc2a3 100644
+--- a/platforms/crypto/scripts/rsa_core.py
++++ b/platforms/crypto/scripts/rsa_core.py
+@@ -7,8 +7,14 @@ Manual (educational) RSA implementation, following the slides' mechanism:
+ Encryption: c = m^e mod n. Decryption: m = c^d mod n.
+ Uses small Miller-Rabin primality test to generate demo-sized primes;
+ real RSA needs 1024+ bit primes, which this is NOT intended to produce.
++
++Two input shapes are supported, and they never share code:
++  - text   : the message's UTF-8 bytes are read as one big integer (text_to_int)
++  - number : the message IS the integer m, so m = 65 encrypts to 65^e mod n
++             and the course slides' examples (n=3127, e=3, m=3 -> 27) work.
+ """
+ import random
++import re
+ 
+ 
+ def _is_probable_prime(n, rounds=20):
+@@ -83,6 +89,55 @@ def rsa_decrypt_int(c: int, d: int, n: int) -> int:
+     return pow(c, d, n)
+ 
+ 
++# Base-10 digits only: int() alone would also accept "1_0", "0x10"-like text
++# and non-ASCII digits, which would make "number mode" quietly ambiguous.
++_NUMBER_RE = re.compile(r"[+-]?[0-9]+", re.ASCII)
++
++
++def parse_number(value, field="message") -> int:
++    """Read a whole number typed as text, with a readable error."""
++    raw = "" if value is None else str(value).strip()
++    if raw == "":
++        raise ValueError(f"Number mode needs a {field}: type a whole number, e.g. 65.")
++    if not _NUMBER_RE.fullmatch(raw):
++        raise ValueError(f"Number mode needs a base-10 whole number, but the {field} is '{raw}'. Digits only, e.g. 65.")
++    return int(raw)
++
++
++def _check_modulus(n: int) -> None:
++    if n < 2:
++        raise ValueError(f"The modulus n must be a whole number greater than 1, not {n}.")
++
++
++def rsa_encrypt_number(message, e: int, n: int) -> int:
++    """Encrypt a plain number: c = m^e mod n.
++
++    The slide example: n=3127, e=3, m=3 -> 27.
++    """
++    _check_modulus(n)
++    m = parse_number(message, "message integer m")
++    if m < 0:
++        raise ValueError("Number mode needs a non-negative message integer m.")
++    if m >= n:
++        raise ValueError(f"Message integer m = {m} must be smaller than the modulus n = {n}. "
++                         "Use a smaller m, or generate a bigger key pair.")
++    return rsa_encrypt_int(m, e, n)
++
++
++def rsa_decrypt_number(ciphertext, d: int, n: int) -> int:
++    """Decrypt a plain-number ciphertext: m = c^d mod n.
++
++    The slide example: n=3127, d=2011, c=27 -> 3.
++    """
++    _check_modulus(n)
++    c = parse_number(ciphertext, "ciphertext integer c")
++    if c < 0:
++        raise ValueError("Number mode needs a non-negative ciphertext integer c.")
++    if c >= n:
++        raise ValueError(f"Ciphertext integer c = {c} must be smaller than the modulus n = {n}.")
++    return rsa_decrypt_int(c, d, n)
++
++
+ def text_to_int(text: str) -> int:
+     return int.from_bytes(text.encode("utf-8"), "big")
+ 
+diff --git a/platforms/crypto/tests/test_crypto_tools.py b/platforms/crypto/tests/test_crypto_tools.py
+index c343a3e..371dcb5 100644
+--- a/platforms/crypto/tests/test_crypto_tools.py
++++ b/platforms/crypto/tests/test_crypto_tools.py
+@@ -6,7 +6,7 @@ import base64, hashlib, os, sys, unittest, urllib.parse
+ 
+ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+ import encoding, md5_core, sha1_core, sha256_core, stream_core, aes_core, des_core, rsa_core
+-import sdes_core, dh_core, dss_core, pipeline_core
++import sdes_core, dh_core, dss_core, pipeline_core, encryption, decryption
+ 
+ SAMPLES = [b"", b"a", b"ab", b"abc", b"Hello, World!", "yaoguai 妖怪 & co/?=".encode("utf-8"), bytes(range(256))]
+ 
+@@ -164,6 +164,45 @@ class RsaKeygenTests(unittest.TestCase):
+         self.assertEqual((keys["e"] * keys["d"]) % keys["phi"], 1)
+ 
+ 
++class RsaNumberModeTests(unittest.TestCase):
++    """Number mode: the input IS the integer m, the way the slides teach RSA."""
++
++    def test_slide_example(self):
++        # p=53, q=59 -> n=3127, phi=3016, e=3, d=2011; m=3 -> c=27 -> 3
++        self.assertEqual(rsa_core.rsa_encrypt_number("3", 3, 3127), 27)
++        self.assertEqual(rsa_core.rsa_decrypt_number("27", 2011, 3127), 3)
++
++    def test_text_mode_is_unchanged(self):
++        # "65" as text is 0x3635, not the number 65; text mode keeps that reading.
++        self.assertEqual(rsa_core.text_to_int("65"), 0x3635)
++        keys = rsa_core.generate_keypair(128)
++        cipher = encryption.rsa_encrypt("hi", keys["e"], keys["n"])
++        self.assertEqual(decryption.rsa_decrypt(cipher, keys["d"], keys["n"]), "hi")
++
++    def test_generated_key_round_trip(self):
++        keys = rsa_core.generate_keypair(128)
++        cipher = rsa_core.rsa_encrypt_number("12345", keys["e"], keys["n"])
++        self.assertEqual(rsa_core.rsa_decrypt_number(str(cipher), keys["d"], keys["n"]), 12345)
++
++    def test_number_mode_result_is_a_number_not_characters(self):
++        # 27^2011 mod 3127 = 3; text mode would turn 3 into a control character.
++        self.assertEqual(decryption.rsa_decrypt_number("27", 2011, 3127), "3")
++        self.assertNotEqual(decryption.rsa_decrypt("27", 2011, 3127), "3")
++
++    def test_non_integers_are_rejected(self):
++        for bad in ("abc", "6 5", "", "1_0", "27.0", "٣"):
++            with self.assertRaises(ValueError, msg=repr(bad)):
++                rsa_core.rsa_encrypt_number(bad, 3, 3127)
++
++    def test_message_must_be_smaller_than_n(self):
++        with self.assertRaises(ValueError) as caught:
++            rsa_core.rsa_encrypt_number("4000", 17, 3233)
++        self.assertIn("smaller than the modulus", str(caught.exception))
++        self.assertIn("4000", str(caught.exception))
++        with self.assertRaises(ValueError):
++            rsa_core.rsa_decrypt_number("3233", 2753, 3233)
++
++
+ class PipelineTests(unittest.TestCase):
+     def test_des_then_sha1_example(self):
+         result = pipeline_core.run_pipeline(
+@@ -240,6 +279,17 @@ class PipelineStepTests(unittest.TestCase):
+         with self.assertRaises(ValueError):
+             pipeline_core.run_step(None, "abc")
+ 
++    def test_rsa_number_steps(self):
++        steps = {step["id"]: step for step in pipeline_core.describe_steps()}
++        self.assertIn("rsa_encrypt_number", steps)
++        self.assertIn("rsa_decrypt_number", steps)
++        enc = pipeline_core.run_step(
++            {"algorithm": "rsa_encrypt_number", "params": {"e": "3", "n": "3127"}}, "3", index=1)
++        self.assertEqual(enc["output"], "27")
++        dec = pipeline_core.run_step(
++            {"algorithm": "rsa_decrypt_number", "params": {"d": "2011", "n": "3127"}}, enc["output"], index=2)
++        self.assertEqual(dec["output"], "3")
++
+     def test_three_des_round_trip(self):
+         keys = {"key1": "K1K1K1K1", "key2": "K2K2K2K2"}
+         enc = pipeline_core.run_step({"algorithm": "3des_encrypt", "params": dict(keys)}, "Hello Lab")

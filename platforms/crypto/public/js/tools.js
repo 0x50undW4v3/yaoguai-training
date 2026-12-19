@@ -65,12 +65,12 @@ const TOOLS = [
         run: (i, p) => T.decryption.sdes(i.trim(), p.sdes_key).then(fmtSdesDecrypt) },
       { name: "Generate key", endpoint: "/api/encryption/sdes/keygen", needsInput: false,
         run: (i, p) => T.encryption.sdesKeygen(p.sdes_key).then(fmtSdesKey) } ] },
-  { id: "rsa", name: "RSA", desc: "Public-key demo. Generate a key pair, then encrypt with (e, n) and decrypt with (d, n). Keep messages short.",
+  { id: "rsa", name: "RSA", desc: "Public-key demo. Text mode encrypts a short message's bytes; Number mode encrypts a plain whole number m, the way the course slides do it (n = 3127, e = 3, m = 3 -> 27). Generate a key pair, then encrypt with (e, n) and decrypt with (d, n).",
     custom: "rsa",
     params: [ { id: "n", label: "n (modulus)", placeholder: "click Generate keys", area: true }, { id: "e", label: "e (public exponent)", placeholder: "65537" }, { id: "d", label: "d (private exponent)", placeholder: "needed to decrypt", area: true } ],
     modes: [
-      { name: "Encrypt", endpoint: "/api/encryption/rsa", run: (i, p) => T.encryption.rsa(i, p.e, p.n) },
-      { name: "Decrypt", endpoint: "/api/decryption/rsa", run: (i, p) => T.decryption.rsa(i.trim(), p.d, p.n) } ] },
+      { name: "Encrypt", endpoint: "/api/encryption/rsa", run: (i, p) => T.encryption.rsa(i, p.e, p.n, state.rsaMode) },
+      { name: "Decrypt", endpoint: "/api/decryption/rsa", run: (i, p) => T.decryption.rsa(i.trim(), p.d, p.n, state.rsaMode) } ] },
   { id: "rsa-keygen", name: "RSA key generation", custom: "rsa-keygen",
     desc: "Generate a whole RSA key pair and see every value: the two primes p and q, the modulus n, phi(n), the public exponent e and the private exponent d.",
     params: [] },
@@ -171,11 +171,39 @@ const TOOLS = [
 
 const $ = (id) => document.getElementById(id);
 const els = { list: $("tools-list"), title: $("tool-title"), desc: $("tool-desc"), modes: $("mode-switch"),
-  input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn") };
-const state = { tool: null, mode: 0, values: {} };
+  input: $("input"), output: $("output"), params: $("params"), msg: $("msg"), endpoint: $("endpoint"), run: $("run-btn"),
+  raw: $("raw-response"), rawEndpoint: $("raw-endpoint"), rawJson: $("raw-json") };
+const state = { tool: null, mode: 0, values: {}, rsaMode: "text" };
 const byId = (id) => TOOLS.find(t => t.id === id);
 
 function setMsg(text, kind){ els.msg.textContent = text || ""; els.msg.className = "tool-msg" + (kind ? " " + kind : ""); }
+
+/* ---------- raw response: the full JSON the API sent back ---------- */
+function hideRaw(){
+  if (!els.raw) return;
+  els.raw.hidden = true;
+  els.raw.open = false;
+  if (els.rawJson) els.rawJson.textContent = "";
+  if (els.rawEndpoint) els.rawEndpoint.textContent = "";
+}
+
+function renderRaw(){
+  if (!els.raw) return;
+  const raw = (T.raw && T.raw.last) ? T.raw.last() : null;
+  if (!raw){ hideRaw(); return; }
+  els.raw.hidden = false;
+  if (els.rawEndpoint)
+    els.rawEndpoint.textContent = (raw.path || "") + (raw.status ? "   HTTP " + raw.status : "");
+  let text;
+  try { text = JSON.stringify(raw.response, null, 2); }
+  catch (e){ text = String(raw.response); }
+  if (els.rawJson) els.rawJson.textContent = (text == null || text === "") ? "(empty response body)" : text;
+}
+
+function resetRaw(){
+  if (T.raw && T.raw.clear) T.raw.clear();
+  hideRaw();
+}
 
 function buildList(){
   els.list.innerHTML = "";
@@ -521,7 +549,7 @@ function renderFileEncryptUI() {
       }
     }
 
-    runBtn.disabled = true;
+    runBtn.disabled = true; resetRaw();
     statusSpan.textContent = cat === "hash" ? "Computing hash…" : "Processing…";
     statusSpan.className = "tool-msg";
 
@@ -621,6 +649,7 @@ function renderFileEncryptUI() {
       statusSpan.textContent = err.message || "Operation failed.";
       statusSpan.className = "tool-msg bad";
     } finally {
+      renderRaw();
       runBtn.disabled = false;
     }
   });
@@ -973,7 +1002,7 @@ function renderFileDecryptUI() {
       formData.append("expected_hash", exp);
     }
 
-    runBtn.disabled = true;
+    runBtn.disabled = true; resetRaw();
     statusSpan.textContent = cat === "verify" ? "Verifying checksum…" : "Processing…";
     statusSpan.className = "tool-msg";
 
@@ -995,6 +1024,7 @@ function renderFileDecryptUI() {
       statusSpan.textContent = err.message || "Operation failed.";
       statusSpan.className = "tool-msg bad";
     } finally {
+      renderRaw();
       runBtn.disabled = false;
     }
   });
@@ -1002,10 +1032,45 @@ function renderFileDecryptUI() {
   els.params.appendChild(container);
 }
 
+/* Text / Number switch for the RSA tool: same message, two readings of it. */
+function rsaModeRow(){
+  const wrap = document.createElement("div");
+  wrap.className = "param-full";
+  const lab = document.createElement("label");
+  lab.textContent = "Input mode";
+  lab.style.cssText = "margin:0;font-size:12.5px;color:var(--paper-dim)";
+  const sw = document.createElement("div");
+  sw.className = "mode-switch"; sw.id = "rsa-mode-switch"; sw.setAttribute("role", "tablist");
+  sw.style.marginBottom = "0";
+  [["text", "Text"], ["number", "Number"]].forEach(([value, label]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label; b.setAttribute("role", "tab");
+    b.className = state.rsaMode === value ? "on" : "";
+    b.addEventListener("click", () => {
+      if (state.rsaMode === value) return;
+      state.rsaMode = value;
+      renderParams(); renderMeta();
+      const decrypting = state.tool.modes[state.mode] && state.tool.modes[state.mode].name === "Decrypt";
+      setMsg(value === "number"
+        ? (decrypting ? "Number mode: the input is the ciphertext integer c." : "Number mode: the input is the whole number m itself.")
+        : "Text mode: the input is a message, read byte by byte.", "ok");
+    });
+    sw.appendChild(b);
+  });
+  const note = document.createElement("span");
+  note.className = "pipe-note";
+  note.textContent = state.rsaMode === "number"
+    ? "c = m^e mod n, and c^d mod n gives m back. Try the slides: n = 3127, e = 3, m = 3 -> 27."
+    : "The message's bytes become one integer, so keep it short.";
+  wrap.append(lab, sw, note);
+  return wrap;
+}
+
 function renderParams(){
   const defs = currentParams();
   els.params.innerHTML = "";
   els.params.style.display = (defs.length || state.tool.custom === "rsa") ? "" : "none";
+  if (state.tool.custom === "rsa") els.params.appendChild(rsaModeRow());
   defs.forEach(p => {
     const wrap = document.createElement("div"); wrap.className = "param";
     const lab = document.createElement("label"); lab.textContent = p.label; lab.htmlFor = "p-" + p.id;
@@ -1044,12 +1109,26 @@ function renderParams(){
     [[128, "128-bit (instant)"], [256, "256-bit"], [512, "512-bit"], [1024, "1024-bit (slow)"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; if (v === 256) o.selected = true; bits.appendChild(o); });
     const b = document.createElement("button"); b.className = "btn btn-ghost btn-sm"; b.type = "button"; b.textContent = "Generate keys";
     b.addEventListener("click", async () => {
-      b.disabled = true; setMsg("Generating keys…");
+      b.disabled = true; setMsg("Generating keys…"); resetRaw();
       try {
         const k = await T.encryption.rsaGenerateKeys(parseInt(bits.value, 10));
         ["n", "e", "d"].forEach(f => { state.values[f] = String(k[f]); const el = $("p-" + f); if (el) el.value = String(k[f]); });
+        // Every value the backend computed is printed, not just the three the
+        // fields need: p, q and phi(n) used to be thrown away.
+        showDetail([`p = ${k.p}`,
+                    `q = ${k.q}`,
+                    `n = p * q = ${k.n}`,
+                    `phi(n) = (p-1)(q-1) = ${k.phi}`,
+                    `e = ${k.e} (coprime with phi(n))`,
+                    `d = e^-1 mod phi(n) = ${k.d}`, "",
+                    `${k.bits}-bit demo key pair. n, e and d are filled in below;`,
+                    "encrypt with (e, n), decrypt with (d, n)."].join("\n"));
+        // The output box shows the same six lines the key generation tool prints,
+        // so the values are readable even before the next Encrypt replaces them.
+        els.output.value = RSA_KEYGEN_FIELDS.map(([id, label]) => `${label}: ${k[id]}`).join("\n");
         setMsg("Key pair generated.", "ok");
       } catch (err){ setMsg(err.message, "bad"); }
+      renderRaw();
       b.disabled = false;
     });
     row.append(bits, b); els.params.appendChild(row);
@@ -1079,6 +1158,11 @@ function renderMeta(){
     : state.tool.id === "crack" ? "paste a hash, e.g. 5f4dcc3b5aa765d61d8327deb882cf99" : "Type or paste text here…";
   $("input-label").textContent = m.inputLabel || defaultLabel;
   els.input.placeholder = m.placeholder || defaultPlaceholder;
+  // Number mode reads the same box as a whole number, so say so.
+  if (state.tool.id === "rsa" && state.rsaMode === "number"){
+    $("input-label").textContent = m.name === "Decrypt" ? "Ciphertext c (a whole number)" : "Message m (a whole number)";
+    els.input.placeholder = m.name === "Decrypt" ? "e.g. 27" : "e.g. 3";
+  }
   // Modes that take no input (key generation, parameters) hide the input box.
   const usesInput = m.needsInput !== false;
   els.input.style.display = usesInput ? "" : "none";
@@ -1087,7 +1171,8 @@ function renderMeta(){
 
 function selectTool(id){
   const t = byId(id) || byId("hex");
-  state.tool = t; state.mode = 0; state.values = {};
+  state.tool = t; state.mode = 0; state.values = {}; state.rsaMode = "text";
+  resetRaw();
   els.title.textContent = t.name; els.desc.textContent = t.desc;
   els.list.querySelectorAll("a").forEach(a => a.classList.toggle("current", a.dataset.id === t.id));
   els.output.value = ""; setMsg(""); showDetail("");
@@ -1138,7 +1223,7 @@ async function run(){
   currentParams().forEach(p => { params[p.id] = (state.values[p.id] != null ? state.values[p.id] : (p.value || "")).toString(); });
   const missing = currentParams().filter(p => !p.optional && p.id !== "rounds" && !params[p.id].trim());
   if (missing.length){ setMsg("Fill in: " + missing.map(p => p.label).join(", "), "bad"); return; }
-  els.run.disabled = true; setMsg("Working…");
+  els.run.disabled = true; setMsg("Working…"); resetRaw();
   try {
     const res = await m.run(input, params);
     // A mode may return { output, detail }: the output is the value you can chain,
@@ -1154,6 +1239,7 @@ async function run(){
   } catch (err){
     els.output.value = ""; showDetail(""); setMsg(err.message || "Request failed.", "bad");
   }
+  renderRaw();
   els.run.disabled = false;
 }
 
@@ -1161,6 +1247,9 @@ async function checkApi(){
   const chip = $("api-status");
   try { await T.hashing.md5("ping"); chip.textContent = "API: online"; }
   catch (e){ chip.textContent = "API: offline"; }
+  // The health check runs on its own; it is not a result of anything the
+  // person asked for, so keep it out of the raw-response block.
+  resetRaw();
 }
 
 /* ---------- detail panel (key schedules, block tables, pipeline log) ---------- */
@@ -1338,7 +1427,7 @@ function renderRsaKeygenUI(){
 async function runRsaKeygen(){
   const picker = $("rsa-keygen-bits");
   const bits = parseInt(picker ? picker.value : "128", 10);
-  els.run.disabled = true; setMsg("Generating keys…");
+  els.run.disabled = true; setMsg("Generating keys…"); resetRaw();
   try {
     const k = await T.encryption.rsaGenerateKeys(bits);
     RSA_KEYGEN_FIELDS.forEach(([id]) => {
@@ -1354,6 +1443,7 @@ async function runRsaKeygen(){
                 "Encrypt with (e, n) in the RSA tool; decrypt with (d, n)."].join("\n"));
     setMsg("Key pair generated.", "ok");
   } catch (err){ setMsg(err.message || "Key generation failed.", "bad"); }
+  renderRaw();
   els.run.disabled = false;
 }
 
@@ -1735,6 +1825,7 @@ async function runPipelineStep(index, options){
   step.error = ""; step.busy = true;
   if (!quiet) setMsg("Running step " + (index + 1) + ": " + pipeDef(step.algorithm).name + "...");
   renderPipelineUI();
+  resetRaw();
 
   try {
     const res = await T.pipeline.step(
@@ -1752,9 +1843,11 @@ async function runPipelineStep(index, options){
     els.output.value = asText(stage.output);
     if (!quiet) setMsg("Stage " + stage.stage + " logged: " + stage.name + ".", "ok");
   } catch (err){
+    renderRaw();
     return pipeFail(index, err.message || "That step failed.", quiet);
   }
 
+  renderRaw();
   step.busy = false;
   renderPipelineUI();
   return true;
@@ -1789,6 +1882,21 @@ els.run.addEventListener("click", run);
 els.input.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") run(); });
 $("use-btn").addEventListener("click", () => { if (els.output.value){ els.input.value = els.output.value; els.output.value = ""; setMsg("Output moved to input."); } });
 $("clear-btn").addEventListener("click", () => { els.input.value = ""; els.output.value = ""; setMsg(""); });
+$("raw-copy").addEventListener("click", async () => {
+  const text = els.rawJson ? els.rawJson.textContent : "";
+  if (!text) return;
+  try { await navigator.clipboard.writeText(text); setMsg("Raw response copied.", "ok"); }
+  catch (e){
+    // Clipboard API needs a secure context; fall back to a temporary selection.
+    const holder = document.createElement("textarea");
+    holder.value = text;
+    holder.style.position = "fixed"; holder.style.opacity = "0";
+    document.body.appendChild(holder); holder.select();
+    try { document.execCommand("copy"); setMsg("Raw response copied.", "ok"); }
+    catch (err){ setMsg("Could not copy the raw response.", "bad"); }
+    document.body.removeChild(holder);
+  }
+});
 $("copy-btn").addEventListener("click", async () => {
   if (!els.output.value) return;
   try { await navigator.clipboard.writeText(els.output.value); setMsg("Copied.", "ok"); }

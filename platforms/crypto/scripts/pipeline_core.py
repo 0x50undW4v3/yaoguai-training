@@ -322,6 +322,38 @@ class RsaDecryptStep(PipelineStep):
         return decryption.rsa_decrypt(data, d, n), {"n": str(n)}, {}
 
 
+class RsaEncryptNumberStep(PipelineStep):
+    id = "rsa_encrypt_number"
+    name = "RSA encrypt (number)"
+    summary = "Encrypt a plain whole number m with the public exponent e and modulus n: c = m^e mod n."
+    kind = "encrypt"
+    params = ({"id": "e", "label": "e (public exponent)", "required": True, "placeholder": "65537"},
+              {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
+    produces = "ciphertext"
+
+    def run(self, data, meta):
+        e = _int_param(self, meta, "e")
+        n = _int_param(self, meta, "n")
+        ciphertext = encryption.rsa_encrypt_number(data.strip(), e, n)
+        return ciphertext, {"n": str(n), "e": str(e)}, {"ciphertext": ciphertext}
+
+
+class RsaDecryptNumberStep(PipelineStep):
+    id = "rsa_decrypt_number"
+    name = "RSA decrypt (number)"
+    summary = "Decrypt a whole-number ciphertext c with the private exponent d and modulus n: m = c^d mod n."
+    kind = "decrypt"
+    params = ({"id": "d", "label": "d (private exponent)", "required": True, "placeholder": "from key generation"},
+              {"id": "n", "label": "n (modulus)", "required": True, "placeholder": "from key generation"})
+    produces = "plaintext"
+
+    def run(self, data, meta):
+        d = _int_param(self, meta, "d")
+        n = _int_param(self, meta, "n")
+        plaintext = decryption.rsa_decrypt_number(data.strip(), d, n)
+        return plaintext, {"n": str(n)}, {"plaintext": plaintext}
+
+
 STEPS = (
     HexEncodeStep, HexDecodeStep, Base64EncodeStep, Base64DecodeStep,
     DesEncryptStep, DesDecryptStep, TripleDesEncryptStep, TripleDesDecryptStep,
@@ -329,6 +361,7 @@ STEPS = (
     Rc4Step, XorStep,
     Md5Step, Sha1Step, Sha256Step,
     RsaEncryptStep, RsaDecryptStep,
+    RsaEncryptNumberStep, RsaDecryptNumberStep,
 )
 
 REGISTRY = {step.id: step for step in STEPS}
