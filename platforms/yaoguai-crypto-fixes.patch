@@ -1,0 +1,133 @@
+--- a/crypto/lessons/base64.html	2026-12-19 09:27:30.437474410 +0200
++++ b/crypto/lessons/base64.html	2026-12-19 09:30:44.711194876 +0200
+@@ -166,7 +166,7 @@
+         <div class="ctf-body">
+           <div class="ctf-row"><span class="k">SCENARIO</span><p>An intercepted cookie value turned out to be Base64 — but decoding it once still doesn't look like plaintext.</p></div>
+           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Fully recover the flag. You may need to decode more than once, and in more than one encoding.</p></div>
+-          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">WlcxaGFXd2dkR2hwY3k1cGJuTjBZV3hzSUhSb1pTQmhJbVoxWW14ZllYbHRkWFJsZWNnPQ==</pre></div>
++          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">NjY2YzYxNjc3YjZjNjE3OTY1NzI3MzVmNjE3MjY1NWY2ZTZmNzQ1ZjczNjU2Mzc1NzI2OTc0Nzk3ZA==</pre></div>
+           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{...}</code></p></div>
+           <div class="hint-list">
+             <details class="hint"><summary>Hint 1</summary><p>Decode it once with Base64. Look closely at the result — is it readable text, or does it look like another encoding?</p></details>
+@@ -183,7 +183,7 @@
+               <h5>REASONING</h5>
+               <p>Base64-decoding the given string produces a hex string; hex-decoding that recovers the flag. Stacking encodings is still zero security — each layer peels off with no key.</p>
+               <h5>PYTHON</h5>
+-              <pre class="code">step1 = base64_decode(<span class="str">"WlcxaGFX..."</span>)   <span class="cmt"># -> a hex string</span>
++              <pre class="code">step1 = base64_decode(<span class="str">"NjY2YzYx..."</span>)   <span class="cmt"># -> a hex string</span>
+ flag  = hex_decode(step1)
+ <span class="kw">print</span>(flag)</pre>
+               <h5>FLAG</h5>
+--- a/crypto/lessons/xor.html	2026-12-19 09:27:31.013580515 +0200
++++ b/crypto/lessons/xor.html	2026-12-19 09:30:44.713315100 +0200
+@@ -187,7 +187,7 @@
+         <div class="ctf-body">
+           <div class="ctf-row"><span class="k">SCENARIO</span><p>A developer XOR-"encrypted" a flag with a single repeating ASCII key, believing it was secure because the output "doesn't look readable."</p></div>
+           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Recover the flag. The key is a single lowercase letter.</p></div>
+-          <div class="ctf-row"><span class="k">GIVEN DATA (hex ciphertext)</span><pre class="code">0b1d1d141a4a0b071f4a1b1f0b1a111f164a164a150b1a4a0817</pre></div>
++          <div class="ctf-row"><span class="k">GIVEN DATA (hex ciphertext)</span><pre class="code">0b010c0a1615021f32060814321f08181e0832041e320b0c190c0110</pre></div>
+           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{...}</code></p></div>
+           <div class="hint-list">
+             <details class="hint"><summary>Hint 1</summary><p>With a 1-byte key there are only 256 possibilities — brute force every value 0x00–0xff and look for printable ASCII that starts with "flag{".</p></details>
+@@ -204,7 +204,7 @@
+               <h5>REASONING</h5>
+               <p>0x0b ^ 0x66 ('f') = 0x6d ('m'). Trying key "m" against the whole ciphertext decodes cleanly to the flag.</p>
+               <h5>PYTHON</h5>
+-              <pre class="code">ct = bytes.fromhex(<span class="str">"0b1d1d141a4a0b071f4a1b1f0b1a111f164a164a150b1a4a0817"</span>)
++              <pre class="code">ct = bytes.fromhex(<span class="str">"0b010c0a1615021f32060814321f08181e0832041e320b0c190c0110"</span>)
+ <span class="kw">for</span> k <span class="kw">in</span> range(256):
+     pt = bytes(b ^ k <span class="kw">for</span> b <span class="kw">in</span> ct)
+     <span class="kw">if</span> pt.startswith(b<span class="str">"flag{"</span>):
+--- a/crypto/lessons/rc4.html	2026-12-19 09:27:31.205097458 +0200
++++ b/crypto/lessons/rc4.html	2026-12-19 09:30:44.714381229 +0200
+@@ -170,10 +170,10 @@
+       <div class="ctf">
+         <div class="ctf-head"><b>CHALLENGE · REUSED KEYSTREAM</b><span class="badge intermediate">Intermediate</span></div>
+         <div class="ctf-body">
+-          <div class="ctf-row"><span class="k">SCENARIO</span><p>A legacy system RC4-encrypts every message with the same hardcoded key. You've captured two ciphertexts, and you know the first one's plaintext was exactly <code>"welcome back!!"</code> (14 bytes, same length as the flag message).</p></div>
++          <div class="ctf-row"><span class="k">SCENARIO</span><p>A legacy system RC4-encrypts every message with the same hardcoded key. You've captured two ciphertexts, and you know the first one's plaintext was exactly <code>"welcome back!! session 8f2a1c3d4"</code> (32 bytes, same length as the flag message).</p></div>
+           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Recover the second message without knowing the key.</p></div>
+-          <div class="ctf-row"><span class="k">GIVEN DATA (hex)</span><pre class="code">C1 = 1a2b3c4d5e6f7081929394a5b6c7d8
+-C2 = 0f3a28415a607c96a9879fa4abd4cc</pre></div>
++          <div class="ctf-row"><span class="k">GIVEN DATA (hex)</span><pre class="code">C1 = 267f4d3591b90796ba975fb6c0e04b1fa4e801a7da61498fd9e0e188c87e5ec4
++C2 = 3776403185bf07cfab824eb880ac341ea4ee01abea6d1bd2deb9f3e6d92e0e8d</pre></div>
+           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{...}</code></p></div>
+           <div class="hint-list">
+             <details class="hint"><summary>Hint 1</summary><p>Same key -&gt; same keystream for both messages. C1 ⊕ C2 = P1 ⊕ P2 — the keystream cancels, exactly like the XOR module's Task 02.</p></details>
+@@ -190,13 +190,13 @@
+               <h5>REASONING</h5>
+               <p>Because both messages were encrypted with the identical RC4 keystream, XORing the two ciphertexts cancels the keystream entirely (same trick as reused XOR keys), leaving P1 ⊕ P2 — and since P1 is known, P2 falls straight out.</p>
+               <h5>PYTHON</h5>
+-              <pre class="code">c1 = bytes.fromhex(<span class="str">"1a2b3c4d5e6f7081929394a5b6c7d8"</span>)
+-c2 = bytes.fromhex(<span class="str">"0f3a28415a607c96a9879fa4abd4cc"</span>)
+-p1 = b<span class="str">"welcome back!!"</span>
++              <pre class="code">c1 = bytes.fromhex(<span class="str">"267f4d3591b90796ba975fb6c0e04b1fa4e801a7da61498fd9e0e188c87e5ec4"</span>)
++c2 = bytes.fromhex(<span class="str">"3776403185bf07cfab824eb880ac341ea4ee01abea6d1bd2deb9f3e6d92e0e8d"</span>)
++p1 = b<span class="str">"welcome back!! session 8f2a1c3d4"</span>
+ p2 = bytes(a ^ b ^ c <span class="kw">for</span> a, b, c <span class="kw">in</span> zip(c1, c2, p1))
+ <span class="kw">print</span>(p2.decode())</pre>
+               <h5>FLAG</h5>
+-              <p><code>flag{keystream_reuse_breaks_rc4}</code> (illustrative — the technique matters more than the exact bytes here)</p>
++              <p><code>flag{keystream_reuse_breaks_rc4}</code></p>
+             </div>
+           </details>
+         </div>
+--- a/crypto/lessons/sha1.html	2026-12-19 09:27:32.356267494 +0200
++++ b/crypto/lessons/sha1.html	2026-12-19 09:30:44.715273719 +0200
+@@ -148,7 +148,7 @@
+         <div class="ctf-body">
+           <div class="ctf-row"><span class="k">SCENARIO</span><p>Another leaked account, this time with an unsalted SHA-1 password hash.</p></div>
+           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Recover the password — another extremely common one.</p></div>
+-          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">7c6a61c68ef8b9b6b061b28c348bc1ed7921cb53</pre></div>
++          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">b7a875fc1ea228b9061041b7cec4bd3c52ab3ce3</pre></div>
+           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{the_password}</code></p></div>
+           <div class="hint-list">
+             <details class="hint"><summary>Hint 1</summary><p>Same approach as the MD5 challenge — wordlist attack, just a different hash function.</p></details>
+@@ -166,7 +166,7 @@
+               <pre class="code"><span class="kw">import</span> hashlib
+ <span class="kw">for</span> candidate <span class="kw">in</span> open(<span class="str">"rockyou.txt"</span>, encoding=<span class="str">"latin-1"</span>):
+     candidate = candidate.strip()
+-    <span class="kw">if</span> hashlib.sha1(candidate.encode()).hexdigest() == <span class="str">"7c6a61c68ef8b9b6b061b28c348bc1ed7921cb53"</span>:
++    <span class="kw">if</span> hashlib.sha1(candidate.encode()).hexdigest() == <span class="str">"b7a875fc1ea228b9061041b7cec4bd3c52ab3ce3"</span>:
+         <span class="kw">print</span>(candidate)   <span class="cmt"># letmein</span>
+         <span class="kw">break</span></pre>
+               <h5>FLAG</h5>
+--- a/crypto/lessons/sha256.html	2026-12-19 09:27:32.543411316 +0200
++++ b/crypto/lessons/sha256.html	2026-12-19 09:30:44.716868831 +0200
+@@ -89,7 +89,7 @@
+     <span class="kw">return</span> sha256_core.sha256_hexdigest(data.encode(<span class="str">"utf-8"</span>))</pre>
+       <pre class="code">digest = sha256_hash(<span class="str">"password123"</span>)
+ <span class="kw">print</span>(digest)
+-<span class="cmt"># ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94</span></pre>
++<span class="cmt"># ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f</span></pre>
+       <div class="task">
+         <div class="task-head"><b>TASK 02</b><span class="task-type">predict output</span></div>
+         <div class="task-body">
+@@ -143,7 +143,7 @@
+         <div class="ctf-body">
+           <div class="ctf-row"><span class="k">SCENARIO</span><p>A developer proudly switched from MD5 to SHA-256 for password storage, with no salt and no slow hashing — believing "a stronger algorithm" alone fixed the problem.</p></div>
+           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Crack the password anyway, proving algorithm strength alone didn't help.</p></div>
+-          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94</pre></div>
++          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f</pre></div>
+           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{the_password}</code></p></div>
+           <div class="hint-list">
+             <details class="hint"><summary>Hint 1</summary><p>Same wordlist attack as always — the algorithm being "stronger" doesn't matter if the password itself is common.</p></details>
+@@ -160,7 +160,7 @@
+               <pre class="code"><span class="kw">import</span> hashlib
+ <span class="kw">for</span> candidate <span class="kw">in</span> open(<span class="str">"rockyou.txt"</span>, encoding=<span class="str">"latin-1"</span>):
+     candidate = candidate.strip()
+-    <span class="kw">if</span> hashlib.sha256(candidate.encode()).hexdigest() == <span class="str">"ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94"</span>:
++    <span class="kw">if</span> hashlib.sha256(candidate.encode()).hexdigest() == <span class="str">"ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f"</span>:
+         <span class="kw">print</span>(candidate)   <span class="cmt"># password123</span>
+         <span class="kw">break</span></pre>
+               <h5>THE REAL LESSON</h5>
+--- a/crypto/lessons/aes.html	2026-12-19 09:27:31.765300791 +0200
++++ b/crypto/lessons/aes.html	2026-12-19 09:30:44.717747386 +0200
+@@ -205,6 +205,7 @@
+           <div class="hint-list">
+             <details class="hint"><summary>Hint 1</summary><p>Compare each 16-byte block to every other block. ECB guarantees identical plaintext blocks become identical ciphertext blocks.</p></details>
+             <details class="hint"><summary>Hint 2</summary><p>Blocks 1 and 3 are identical — that repetition is only possible in ECB mode.</p></details>
++            <details class="hint"><summary>Hint 3</summary><p>The flag is the phrase for what ECB leaks, in snake_case: flag{ecb_leaks_structure}</p></details>
+           </div>
+           <div class="ctf-flag">
+             <input type="text" placeholder="flag{...}">

@@ -205,6 +205,7 @@ assert pt == "top secret"</pre>
           <div class="hint-list">
             <details class="hint"><summary>Hint 1</summary><p>Compare each 16-byte block to every other block. ECB guarantees identical plaintext blocks become identical ciphertext blocks.</p></details>
             <details class="hint"><summary>Hint 2</summary><p>Blocks 1 and 3 are identical — that repetition is only possible in ECB mode.</p></details>
+            <details class="hint"><summary>Hint 3</summary><p>The flag is the phrase for what ECB leaks, in snake_case: flag{ecb_leaks_structure}</p></details>
           </div>
           <div class="ctf-flag">
             <input type="text" placeholder="flag{...}">

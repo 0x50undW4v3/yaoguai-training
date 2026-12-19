@@ -170,10 +170,10 @@ assert pt == "secret msg"</pre>
       <div class="ctf">
         <div class="ctf-head"><b>CHALLENGE · REUSED KEYSTREAM</b><span class="badge intermediate">Intermediate</span></div>
         <div class="ctf-body">
-          <div class="ctf-row"><span class="k">SCENARIO</span><p>A legacy system RC4-encrypts every message with the same hardcoded key. You've captured two ciphertexts, and you know the first one's plaintext was exactly <code>"welcome back!!"</code> (14 bytes, same length as the flag message).</p></div>
+          <div class="ctf-row"><span class="k">SCENARIO</span><p>A legacy system RC4-encrypts every message with the same hardcoded key. You've captured two ciphertexts, and you know the first one's plaintext was exactly <code>"welcome back!! session 8f2a1c3d4"</code> (32 bytes, same length as the flag message).</p></div>
           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Recover the second message without knowing the key.</p></div>
-          <div class="ctf-row"><span class="k">GIVEN DATA (hex)</span><pre class="code">C1 = 1a2b3c4d5e6f7081929394a5b6c7d8
-C2 = 0f3a28415a607c96a9879fa4abd4cc</pre></div>
+          <div class="ctf-row"><span class="k">GIVEN DATA (hex)</span><pre class="code">C1 = 267f4d3591b90796ba975fb6c0e04b1fa4e801a7da61498fd9e0e188c87e5ec4
+C2 = 3776403185bf07cfab824eb880ac341ea4ee01abea6d1bd2deb9f3e6d92e0e8d</pre></div>
           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{...}</code></p></div>
           <div class="hint-list">
             <details class="hint"><summary>Hint 1</summary><p>Same key -&gt; same keystream for both messages. C1 ⊕ C2 = P1 ⊕ P2 — the keystream cancels, exactly like the XOR module's Task 02.</p></details>
@@ -190,13 +190,13 @@ C2 = 0f3a28415a607c96a9879fa4abd4cc</pre></div>
               <h5>REASONING</h5>
               <p>Because both messages were encrypted with the identical RC4 keystream, XORing the two ciphertexts cancels the keystream entirely (same trick as reused XOR keys), leaving P1 ⊕ P2 — and since P1 is known, P2 falls straight out.</p>
               <h5>PYTHON</h5>
-              <pre class="code">c1 = bytes.fromhex(<span class="str">"1a2b3c4d5e6f7081929394a5b6c7d8"</span>)
-c2 = bytes.fromhex(<span class="str">"0f3a28415a607c96a9879fa4abd4cc"</span>)
-p1 = b<span class="str">"welcome back!!"</span>
+              <pre class="code">c1 = bytes.fromhex(<span class="str">"267f4d3591b90796ba975fb6c0e04b1fa4e801a7da61498fd9e0e188c87e5ec4"</span>)
+c2 = bytes.fromhex(<span class="str">"3776403185bf07cfab824eb880ac341ea4ee01abea6d1bd2deb9f3e6d92e0e8d"</span>)
+p1 = b<span class="str">"welcome back!! session 8f2a1c3d4"</span>
 p2 = bytes(a ^ b ^ c <span class="kw">for</span> a, b, c <span class="kw">in</span> zip(c1, c2, p1))
 <span class="kw">print</span>(p2.decode())</pre>
               <h5>FLAG</h5>
-              <p><code>flag{keystream_reuse_breaks_rc4}</code> (illustrative — the technique matters more than the exact bytes here)</p>
+              <p><code>flag{keystream_reuse_breaks_rc4}</code></p>
             </div>
           </details>
         </div>

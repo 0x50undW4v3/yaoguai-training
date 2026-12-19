@@ -148,7 +148,7 @@
         <div class="ctf-body">
           <div class="ctf-row"><span class="k">SCENARIO</span><p>Another leaked account, this time with an unsalted SHA-1 password hash.</p></div>
           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Recover the password — another extremely common one.</p></div>
-          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">7c6a61c68ef8b9b6b061b28c348bc1ed7921cb53</pre></div>
+          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">b7a875fc1ea228b9061041b7cec4bd3c52ab3ce3</pre></div>
           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{the_password}</code></p></div>
           <div class="hint-list">
             <details class="hint"><summary>Hint 1</summary><p>Same approach as the MD5 challenge — wordlist attack, just a different hash function.</p></details>
@@ -166,7 +166,7 @@
               <pre class="code"><span class="kw">import</span> hashlib
 <span class="kw">for</span> candidate <span class="kw">in</span> open(<span class="str">"rockyou.txt"</span>, encoding=<span class="str">"latin-1"</span>):
     candidate = candidate.strip()
-    <span class="kw">if</span> hashlib.sha1(candidate.encode()).hexdigest() == <span class="str">"7c6a61c68ef8b9b6b061b28c348bc1ed7921cb53"</span>:
+    <span class="kw">if</span> hashlib.sha1(candidate.encode()).hexdigest() == <span class="str">"b7a875fc1ea228b9061041b7cec4bd3c52ab3ce3"</span>:
         <span class="kw">print</span>(candidate)   <span class="cmt"># letmein</span>
         <span class="kw">break</span></pre>
               <h5>FLAG</h5>

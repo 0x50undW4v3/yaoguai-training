@@ -187,7 +187,7 @@ assert pt == "attack"</pre>
         <div class="ctf-body">
           <div class="ctf-row"><span class="k">SCENARIO</span><p>A developer XOR-"encrypted" a flag with a single repeating ASCII key, believing it was secure because the output "doesn't look readable."</p></div>
           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Recover the flag. The key is a single lowercase letter.</p></div>
-          <div class="ctf-row"><span class="k">GIVEN DATA (hex ciphertext)</span><pre class="code">0b1d1d141a4a0b071f4a1b1f0b1a111f164a164a150b1a4a0817</pre></div>
+          <div class="ctf-row"><span class="k">GIVEN DATA (hex ciphertext)</span><pre class="code">0b010c0a1615021f32060814321f08181e0832041e320b0c190c0110</pre></div>
           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{...}</code></p></div>
           <div class="hint-list">
             <details class="hint"><summary>Hint 1</summary><p>With a 1-byte key there are only 256 possibilities — brute force every value 0x00–0xff and look for printable ASCII that starts with "flag{".</p></details>
@@ -204,7 +204,7 @@ assert pt == "attack"</pre>
               <h5>REASONING</h5>
               <p>0x0b ^ 0x66 ('f') = 0x6d ('m'). Trying key "m" against the whole ciphertext decodes cleanly to the flag.</p>
               <h5>PYTHON</h5>
-              <pre class="code">ct = bytes.fromhex(<span class="str">"0b1d1d141a4a0b071f4a1b1f0b1a111f164a164a150b1a4a0817"</span>)
+              <pre class="code">ct = bytes.fromhex(<span class="str">"0b010c0a1615021f32060814321f08181e0832041e320b0c190c0110"</span>)
 <span class="kw">for</span> k <span class="kw">in</span> range(256):
     pt = bytes(b ^ k <span class="kw">for</span> b <span class="kw">in</span> ct)
     <span class="kw">if</span> pt.startswith(b<span class="str">"flag{"</span>):

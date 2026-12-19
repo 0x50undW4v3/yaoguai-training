@@ -89,7 +89,7 @@
     <span class="kw">return</span> sha256_core.sha256_hexdigest(data.encode(<span class="str">"utf-8"</span>))</pre>
       <pre class="code">digest = sha256_hash(<span class="str">"password123"</span>)
 <span class="kw">print</span>(digest)
-<span class="cmt"># ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94</span></pre>
+<span class="cmt"># ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f</span></pre>
       <div class="task">
         <div class="task-head"><b>TASK 02</b><span class="task-type">predict output</span></div>
         <div class="task-body">
@@ -143,7 +143,7 @@
         <div class="ctf-body">
           <div class="ctf-row"><span class="k">SCENARIO</span><p>A developer proudly switched from MD5 to SHA-256 for password storage, with no salt and no slow hashing — believing "a stronger algorithm" alone fixed the problem.</p></div>
           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Crack the password anyway, proving algorithm strength alone didn't help.</p></div>
-          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94</pre></div>
+          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f</pre></div>
           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{the_password}</code></p></div>
           <div class="hint-list">
             <details class="hint"><summary>Hint 1</summary><p>Same wordlist attack as always — the algorithm being "stronger" doesn't matter if the password itself is common.</p></details>
@@ -160,7 +160,7 @@
               <pre class="code"><span class="kw">import</span> hashlib
 <span class="kw">for</span> candidate <span class="kw">in</span> open(<span class="str">"rockyou.txt"</span>, encoding=<span class="str">"latin-1"</span>):
     candidate = candidate.strip()
-    <span class="kw">if</span> hashlib.sha256(candidate.encode()).hexdigest() == <span class="str">"ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94"</span>:
+    <span class="kw">if</span> hashlib.sha256(candidate.encode()).hexdigest() == <span class="str">"ef92b778bafe771e89245b89ecbc08a44a4e166c06659911881f383d4473e94f"</span>:
         <span class="kw">print</span>(candidate)   <span class="cmt"># password123</span>
         <span class="kw">break</span></pre>
               <h5>THE REAL LESSON</h5>

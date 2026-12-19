@@ -166,7 +166,7 @@ print(encoded)   # aGFjaw==</pre>
         <div class="ctf-body">
           <div class="ctf-row"><span class="k">SCENARIO</span><p>An intercepted cookie value turned out to be Base64 — but decoding it once still doesn't look like plaintext.</p></div>
           <div class="ctf-row"><span class="k">OBJECTIVE</span><p>Fully recover the flag. You may need to decode more than once, and in more than one encoding.</p></div>
-          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">WlcxaGFXd2dkR2hwY3k1cGJuTjBZV3hzSUhSb1pTQmhJbVoxWW14ZllYbHRkWFJsZWNnPQ==</pre></div>
+          <div class="ctf-row"><span class="k">GIVEN DATA</span><pre class="code">NjY2YzYxNjc3YjZjNjE3OTY1NzI3MzVmNjE3MjY1NWY2ZTZmNzQ1ZjczNjU2Mzc1NzI2OTc0Nzk3ZA==</pre></div>
           <div class="ctf-row"><span class="k">FLAG FORMAT</span><p><code>flag{...}</code></p></div>
           <div class="hint-list">
             <details class="hint"><summary>Hint 1</summary><p>Decode it once with Base64. Look closely at the result — is it readable text, or does it look like another encoding?</p></details>
@@ -183,7 +183,7 @@ print(encoded)   # aGFjaw==</pre>
               <h5>REASONING</h5>
               <p>Base64-decoding the given string produces a hex string; hex-decoding that recovers the flag. Stacking encodings is still zero security — each layer peels off with no key.</p>
               <h5>PYTHON</h5>
-              <pre class="code">step1 = base64_decode(<span class="str">"WlcxaGFX..."</span>)   <span class="cmt"># -> a hex string</span>
+              <pre class="code">step1 = base64_decode(<span class="str">"NjY2YzYx..."</span>)   <span class="cmt"># -> a hex string</span>
 flag  = hex_decode(step1)
 <span class="kw">print</span>(flag)</pre>
               <h5>FLAG</h5>
